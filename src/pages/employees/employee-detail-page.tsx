@@ -434,7 +434,7 @@ function EmployeeOverviewPanel({
   const workHoursPerDay = payrollPolicy.data?.policy?.workHoursPerDay ?? 9;
   const standardWorkingDays = useMemo(() => {
     const otItem = payrollPolicy.data?.policy?.items?.find((item) =>
-      /^(OVERTIME|OVERTIME_HOUR|OVERTIME_DAY)$/i.test(item.code),
+      /^(OVERTIME|OVERTIME_HOUR|OVERTIME_DAY)$/i.test(item.payItemTypeCode),
     );
     return otItem?.rateDivisorDays && otItem.rateDivisorDays > 0
       ? otItem.rateDivisorDays

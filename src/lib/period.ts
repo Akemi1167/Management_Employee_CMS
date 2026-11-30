@@ -21,9 +21,11 @@ export function nextPeriod(now = new Date()) {
 }
 
 /** Gợi ý khoảng ngày cố định cho Sync setup Approval → Base (tháng tới). */
-export function periodDateRangeLabel(period: string) {
+export function periodDateRangeLabel(period: string): { start: string; end: string } {
   const match = /^(\d{4})-(\d{2})$/.exec(period);
-  if (!match) return period;
+  if (!match) {
+    return { start: period, end: period };
+  }
   const year = Number(match[1]);
   const month = Number(match[2]);
   const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();

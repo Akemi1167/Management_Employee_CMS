@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -18,6 +18,14 @@ import { PERMISSION } from '@/constants/api-endpoints';
 import { cardClass, sectionAccent, sectionHeading, textSubtle } from '@/constants/theme';
 import { getApiErrorMessage, moneyText } from '@/lib/api-client';
 import {
+  copyText,
+  downloadPayItemTypesExport,
+  parsePayItemTypesExport,
+  serializePayItemTypesExport,
+  toUpsertBodies,
+  type PayItemTypeExportPayload,
+} from '@/lib/pay-item-type-export';
+import {
   createPayItemType,
   deletePayItemType,
   fetchPayItemTypes,
@@ -32,9 +40,14 @@ import type {
   PayrollComponentKind,
 } from '@/types/api';
 
+const textareaClass =
+  'flex min-h-[160px] w-full rounded-md border border-[#2a3040] bg-[#1a1e28] px-3 py-2 font-mono text-xs text-[#eef0f6] shadow-xs outline-none placeholder:text-[#9aa3b5] focus-visible:border-[#16a34a] focus-visible:ring-[3px] focus-visible:ring-[#16a34a]/50';
+
 const KINDS: PayrollComponentKind[] = ['EARNING', 'DEDUCTION'];
 const UNITS: PayItemUnit[] = ['AMOUNT', 'HOURS', 'BOTH'];
-const INTAKES: PayItemIntake[] = ['POLICY', 'MANUAL', 'LARK'];
+/** Filter vẫn hiện POLICY cũ; form tạo/sửa mới chỉ LARK + MANUAL. */
+const FILTER_INTAKES: PayItemIntake[] = ['LARK', 'MANUAL', 'POLICY'];
+const FORM_INTAKES: PayItemIntake[] = ['LARK', 'MANUAL'];
 /** Display order for grouped sections (earnings first, then deductions). */
 const COMPONENTS: PayrollComponentCode[] = [
   'BASE_SALARY',
@@ -77,7 +90,7 @@ function emptyForm(): TypeForm {
     kind: 'EARNING',
     mapsToPayrollComponent: 'OTHER',
     unit: 'AMOUNT',
-    intake: 'MANUAL',
+    intake: 'LARK',
     defaultAmount: '',
     enabled: true,
   };
@@ -91,7 +104,7 @@ function fromType(type: PayItemType): TypeForm {
     kind: type.kind,
     mapsToPayrollComponent: type.mapsToPayrollComponent,
     unit: type.unit,
-    intake: type.intake ?? 'MANUAL',
+    intake: type.intake === 'POLICY' ? 'LARK' : (type.intake ?? 'LARK'),
     defaultAmount: type.defaultAmount ?? '',
     enabled: type.enabled,
   };
@@ -111,8 +124,15 @@ export function PayItemTypesPage() {
   const [search, setSearch] = useState('');
   const [intakeFilter, setIntakeFilter] = useState<PayItemIntake | ''>('');
   const [showDisabled, setShowDisabled] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importJson, setImportJson] = useState('');
+  const [importPayload, setImportPayload] = useState<PayItemTypeExportPayload | null>(null);
+  const [importError, setImportError] = useState('');
+  const [updateExisting, setUpdateExisting] = useState(true);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   const list = useQuery({ queryKey: ['pay-item-types'], queryFn: fetchPayItemTypes });
+  const allTypes = list.data?.items ?? [];
 
   const save = useMutation({
     mutationFn: () => {
@@ -160,6 +180,103 @@ export function PayItemTypesPage() {
     },
     onError: (error) => toast.error(getApiErrorMessage(error)),
   });
+
+  const resetImport = () => {
+    setImportJson('');
+    setImportPayload(null);
+    setImportError('');
+    setUpdateExisting(true);
+  };
+
+  const applyImportText = (text: string) => {
+    setImportJson(text);
+    setImportError('');
+    try {
+      setImportPayload(parsePayItemTypesExport(text));
+    } catch {
+      setImportPayload(null);
+      setImportError(t('payItemTypes.importInvalid'));
+    }
+  };
+
+  const importSave = useMutation({
+    mutationFn: async () => {
+      if (!importPayload) throw new Error('NO_PAYLOAD');
+      const existingByCode = new Map(allTypes.map((row) => [row.code.toUpperCase(), row]));
+      let created = 0;
+      let updated = 0;
+      let skipped = 0;
+      for (const body of toUpsertBodies(importPayload)) {
+        const existing = existingByCode.get(body.code);
+        if (existing) {
+          if (!updateExisting) {
+            skipped += 1;
+            continue;
+          }
+          await updatePayItemType(existing.id, {
+            label: body.label,
+            kind: body.kind,
+            mapsToPayrollComponent: body.mapsToPayrollComponent,
+            unit: body.unit,
+            intake: body.intake,
+            defaultAmount: body.defaultAmount,
+            enabled: body.enabled,
+          });
+          updated += 1;
+          continue;
+        }
+        const createdType = await createPayItemType({
+          code: body.code,
+          label: body.label,
+          kind: body.kind,
+          mapsToPayrollComponent: body.mapsToPayrollComponent,
+          unit: body.unit,
+          intake: body.intake,
+          defaultAmount: body.defaultAmount,
+        });
+        if (!body.enabled) {
+          await updatePayItemType(createdType.id, { enabled: false });
+        }
+        created += 1;
+      }
+      return { created, updated, skipped };
+    },
+    onSuccess: (result) => {
+      toast.success(
+        t('payItemTypes.importResult', {
+          created: result.created,
+          updated: result.updated,
+          skipped: result.skipped,
+        }),
+      );
+      setImportOpen(false);
+      resetImport();
+      void queryClient.invalidateQueries({ queryKey: ['pay-item-types'] });
+    },
+    onError: (error) => toast.error(getApiErrorMessage(error)),
+  });
+
+  const handleExportDownload = () => {
+    if (allTypes.length === 0) {
+      toast.error(t('payItemTypes.exportEmpty'));
+      return;
+    }
+    downloadPayItemTypesExport(allTypes);
+    toast.success(t('payItemTypes.exported'));
+  };
+
+  const handleExportCopy = async () => {
+    if (allTypes.length === 0) {
+      toast.error(t('payItemTypes.exportEmpty'));
+      return;
+    }
+    try {
+      await copyText(serializePayItemTypesExport(allTypes));
+      toast.success(t('payItemTypes.copied'));
+    } catch {
+      toast.error(t('payItemTypes.copyFailed'));
+    }
+  };
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -247,20 +364,30 @@ export function PayItemTypesPage() {
             <Button variant="outline" asChild>
               <Link to="/pay-items">{t('nav.payItems')}</Link>
             </Button>
-            <Button variant="outline" asChild>
-              <Link to="/payroll-policies">{t('nav.payrollPolicies')}</Link>
+            <Button variant="outline" type="button" onClick={() => void handleExportCopy()}>
+              {t('payItemTypes.copyJson')}
+            </Button>
+            <Button variant="outline" type="button" onClick={handleExportDownload}>
+              {t('payItemTypes.exportJson')}
             </Button>
             {canWrite ? (
-              <CreateButton onClick={() => setForm(emptyForm())}>{t('payItemTypes.create')}</CreateButton>
+              <>
+                <Button
+                  variant="outline"
+                  type="button"
+                  onClick={() => {
+                    resetImport();
+                    setImportOpen(true);
+                  }}
+                >
+                  {t('payItemTypes.importJson')}
+                </Button>
+                <CreateButton onClick={() => setForm(emptyForm())}>{t('payItemTypes.create')}</CreateButton>
+              </>
             ) : null}
           </div>
         }
       />
-
-      <div className={`${cardClass} mb-4 space-y-2 p-4 text-sm ${textSubtle}`}>
-        <p>{t('payItemTypes.hint')}</p>
-        <p>{t('payItemTypes.larkBindHint')}</p>
-      </div>
 
       <div className={`${cardClass} mb-4 grid gap-3 p-4 sm:grid-cols-[minmax(0,1fr)_12rem_auto]`}>
         <Field label={t('common.search')}>
@@ -276,7 +403,7 @@ export function PayItemTypesPage() {
             onChange={(event) => setIntakeFilter(event.target.value as PayItemIntake | '')}
           >
             <option value="">{t('common.all')}</option>
-            {INTAKES.map((intake) => (
+            {FILTER_INTAKES.map((intake) => (
               <option key={intake} value={intake}>
                 {t(`payItemIntake.${intake}`)}
               </option>
@@ -402,7 +529,7 @@ export function PayItemTypesPage() {
                 value={form.intake}
                 onChange={(event) => setForm({ ...form, intake: event.target.value as PayItemIntake })}
               >
-                {INTAKES.map((intake) => (
+                {FORM_INTAKES.map((intake) => (
                   <option key={intake} value={intake}>
                     {t(`payItemIntake.${intake}`)}
                   </option>
@@ -459,6 +586,66 @@ export function PayItemTypesPage() {
             label: pendingDelete?.label ?? '',
           })}
         </p>
+      </Dialog>
+
+      <Dialog
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        title={t('payItemTypes.importJson')}
+        className="max-w-2xl"
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setImportOpen(false)}>
+              {t('common.cancel')}
+            </Button>
+            <Button
+              onClick={() => importSave.mutate()}
+              disabled={!importPayload || importSave.isPending}
+            >
+              {t('payItemTypes.importSubmit')}
+            </Button>
+          </>
+        }
+      >
+        <div className="grid gap-3">
+          <p className={`text-sm ${textSubtle}`}>{t('payItemTypes.importHint')}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" onClick={() => fileRef.current?.click()}>
+              {t('payItemTypes.pickFile')}
+            </Button>
+            <input
+              ref={fileRef}
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (file) void file.text().then(applyImportText);
+                event.target.value = '';
+              }}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label>{t('payItemTypes.pasteJson')}</Label>
+            <textarea
+              className={textareaClass}
+              value={importJson}
+              placeholder='{"version":1,"kind":"pay-item-types","types":[...]}'
+              onChange={(event) => applyImportText(event.target.value)}
+            />
+            {importError ? <p className="text-[12px] text-[#f87171]">{importError}</p> : null}
+            {importPayload ? (
+              <p className={`text-[12px] ${textSubtle}`}>
+                {t('payItemTypes.importPreview', { count: importPayload.types.length })}
+              </p>
+            ) : null}
+          </div>
+          <label className="flex items-center gap-2 text-sm">
+            <Switch checked={updateExisting} onCheckedChange={setUpdateExisting} />
+            {t('payItemTypes.updateExisting')}
+          </label>
+          <p className={`text-[11px] ${textSubtle}`}>{t('payItemTypes.updateExistingHint')}</p>
+        </div>
       </Dialog>
     </PageContainer>
   );

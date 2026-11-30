@@ -68,6 +68,7 @@ export function EmployeesListPage() {
   const [regionCode, setRegionCode] = useState(initialUnassigned ? '' : (searchParams.get('regionCode') ?? ''));
   const [employmentStatus, setEmploymentStatus] = useState(searchParams.get('employmentStatus') ?? '');
   const [payrollProcess, setPayrollProcess] = useState(searchParams.get('payrollProcess') ?? '');
+  const [workMode, setWorkMode] = useState(searchParams.get('workMode') ?? '');
   const [applied, setApplied] = useState({
     query: searchParams.get('query') ?? '',
     departmentCode: searchParams.get('departmentCode') ?? '',
@@ -75,6 +76,7 @@ export function EmployeesListPage() {
     unassignedOnly: initialUnassigned,
     employmentStatus: searchParams.get('employmentStatus') ?? '',
     payrollProcess: searchParams.get('payrollProcess') ?? '',
+    workMode: searchParams.get('workMode') ?? '',
   });
   const [page, setPage] = useState(1);
   const [wipeOpen, setWipeOpen] = useState(false);
@@ -94,6 +96,7 @@ export function EmployeesListPage() {
         unassignedRegion: applied.unassignedOnly || undefined,
         employmentStatus: applied.employmentStatus || undefined,
         payrollProcess: applied.payrollProcess || undefined,
+        workMode: applied.workMode || undefined,
       }),
   });
   const managers = useQuery({
@@ -113,6 +116,7 @@ export function EmployeesListPage() {
     else if (next.regionCode) params.set('regionCode', next.regionCode);
     if (next.employmentStatus) params.set('employmentStatus', next.employmentStatus);
     if (next.payrollProcess) params.set('payrollProcess', next.payrollProcess);
+    if (next.workMode) params.set('workMode', next.workMode);
     setSearchParams(params, { replace: true });
     setApplied(next);
   };
@@ -129,6 +133,7 @@ export function EmployeesListPage() {
       unassignedOnly: false,
       employmentStatus: status,
       payrollProcess,
+      workMode,
     });
   };
 
@@ -182,6 +187,12 @@ export function EmployeesListPage() {
       },
     },
     { key: 'position', header: t('employees.position'), render: (row) => row.position || '—' },
+    {
+      key: 'workMode',
+      header: t('employees.workMode'),
+      render: (row) =>
+        row.workMode ? <StatusBadge value={row.workMode} ns="workMode" /> : '—',
+    },
     {
       key: 'payrollProcess',
       header: t('employees.payrollProcess'),
@@ -320,6 +331,16 @@ export function EmployeesListPage() {
             <option value="ON_LEAVE">{t('employment.ON_LEAVE')}</option>
             <option value="SUSPENDED">{t('employment.SUSPENDED')}</option>
             <option value="TERMINATED">{t('employment.TERMINATED')}</option>
+          </Select>
+          <Select
+            className="w-[140px] shrink-0"
+            value={workMode}
+            onChange={(e) => setWorkMode(e.target.value)}
+            aria-label={t('employees.workMode')}
+          >
+            <option value="">{t('common.all')}</option>
+            <option value="ONLINE">{t('workMode.ONLINE')}</option>
+            <option value="OFFLINE">{t('workMode.OFFLINE')}</option>
           </Select>
           <Select
             className="w-[150px] shrink-0"

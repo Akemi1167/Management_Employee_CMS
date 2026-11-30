@@ -148,6 +148,7 @@ export interface Employee {
   workEmail: string | null;
   departmentCode: string;
   regionCode?: string | null;
+  workMode?: EmployeeWorkMode | null;
   position: string | null;
   employmentStatus: string;
   payrollProcess?: 'LARK' | 'INTERNAL';
@@ -180,44 +181,6 @@ export interface EmployeePortalAccount {
   mustChangePassword: boolean;
   lastLoginAt: string | null;
   passwordChangedAt: string | null;
-}
-
-export interface SyncCounters {
-  larkTotal: number;
-  toCreate: number;
-  toUpdate: number;
-  needsConfirmation: number;
-  missingInLark: number;
-  conflicts: number;
-  unchanged: number;
-  skippedWithoutUnionId: number;
-}
-
-export interface SyncChange {
-  _id?: string;
-  id?: string;
-  changeType: string;
-  requiresConfirmation: boolean;
-  confirmed: boolean;
-  applied: boolean;
-  skipReason: string | null;
-  employeeId: string | null;
-  employeeCode: string | null;
-  unionId: string | null;
-  larkUserId: string | null;
-  fields: Array<{ field: string; before: string | null; after: string | null }>;
-  note: string | null;
-}
-
-export interface EmployeeSyncSession {
-  id: string;
-  code: string;
-  status: WorkflowStatus;
-  larkFetchedAt: string | null;
-  appliedAt?: string | null;
-  counters: SyncCounters;
-  changes?: SyncChange[];
-  rejectionReason?: string | null;
 }
 
 export interface AttendanceRecord {
@@ -596,6 +559,11 @@ export interface LarkAppSettings {
   appId: string | null;
   appSecretConfigured: boolean;
   source: LarkCredentialSource;
+  /** Gia tri hieu luc (phut). 0 = tat cron. */
+  employeeSyncIntervalMinutes: number;
+  payItemSyncIntervalMinutes: number;
+  employeeSyncIntervalSource: 'database' | 'env';
+  payItemSyncIntervalSource: 'database' | 'env';
   updatedAt: string | null;
 }
 
@@ -604,6 +572,8 @@ export interface LarkAppSettingsUpdate {
   baseUrl?: string;
   appId?: string;
   appSecret?: string;
+  employeeSyncIntervalMinutes?: number;
+  payItemSyncIntervalMinutes?: number;
 }
 
 export interface LarkAppSettingsTestResult {
@@ -661,6 +631,8 @@ export interface LarkPreviewResult {
 }
 
 export type PayrollProcess = 'LARK' | 'INTERNAL';
+export type EmployeeWorkMode = 'ONLINE' | 'OFFLINE';
+export type PayrollPolicyBindingWorkMode = 'ONLINE' | 'OFFLINE' | 'ANY';
 export type PayItemSource = 'MANUAL' | 'FILE_IMPORT' | 'LARK_BASE';
 export type PayItemStatus = 'DRAFT' | 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED' | 'INCLUDED';
 
@@ -744,7 +716,28 @@ export type PayrollPolicyFormulaKind =
   | 'DAYS_IN_MONTH'
   | 'PER_DAY_DIVISOR'
   | 'PERCENT_BASE';
-export type PayrollPolicyResolveSource = 'EMPLOYEE_OVERRIDE' | 'DEPARTMENT' | 'NONE';
+export type PayrollPolicyResolveSource =
+  | 'EMPLOYEE_OVERRIDE'
+  | 'DEPARTMENT_PROCESS'
+  | 'DEPARTMENT'
+  | 'NONE';
+
+export interface PayrollPolicyDepartmentBinding {
+  departmentCode: string;
+  workMode: PayrollPolicyBindingWorkMode;
+}
+
+export interface PayrollPolicyDepartmentStats {
+  departmentCode: string;
+  employeeCount: number;
+  byWorkMode: { ONLINE: number; OFFLINE: number; UNKNOWN: number };
+  assignedPolicies: Array<{
+    policyCode: string;
+    policyName: string;
+    enabled: boolean;
+    workMode: PayrollPolicyBindingWorkMode;
+  }>;
+}
 
 export interface PayrollPolicyRateRow {
   key: string;
@@ -781,14 +774,17 @@ export interface PayrollPolicy {
   enabled: boolean;
   cutoffDay: number;
   workHoursPerDay: number;
+  overtimeBreakHours?: number;
   fx: { source: string; payoutDay: number };
   departmentCodes: string[];
+  departmentBindings: PayrollPolicyDepartmentBinding[];
   items: PayrollPolicyItem[];
 }
 
 export interface PayrollPolicyResolve {
   source: PayrollPolicyResolveSource;
   departmentCode: string | null;
+  workMode?: EmployeeWorkMode | null;
   payrollPolicyCode: string | null;
   payrollPolicyLocked: boolean;
   policy: PayrollPolicy | null;
@@ -796,7 +792,10 @@ export interface PayrollPolicyResolve {
 
 export interface PayItemReconcile {
   period: string;
-  bySource: Record<string, { count: number; amount: string }>;
+  bySource: Record<
+    string,
+    { count: number; amount: string; hours?: string; profileAmount?: string }
+  >;
   employees: Array<{
     employeeId: string;
     employeeCode: string;

@@ -1,4 +1,9 @@
-/** Luong tam tinh theo ky — uoc luong tu ho so + don Lark / ngay cong. */
+/**
+ * Lương tạm theo kỳ: cộng amount trên đơn + lương CB hồ sơ.
+ * OT không có tiền trên Base → quy đổi từ giờ/ngày theo đơn giá tạm:
+ *   đơn giá giờ = lương CB ÷ ngày chuẩn ÷ giờ/ngày
+ *   đơn giá ngày = lương CB ÷ ngày chuẩn
+ */
 
 export type ProvisionalPayItemInput = {
   payItemTypeCode?: string | null;
@@ -7,15 +12,18 @@ export type ProvisionalPayItemInput = {
   period?: string | null;
   amount?: string | null;
   hours?: string | null;
+  reason?: string | null;
 };
 
 export type ProvisionalPayrollInput = {
   period: string;
+  /** Lương CB trên hồ sơ — dùng khi kỳ không có item BASE_SALARY có amount. */
   baseSalary: string | number | null | undefined;
-  workHoursPerDay?: number | null;
-  actualWorkedDays?: string | number | null;
-  periodWorkingDays?: string | number | null;
   items: ProvisionalPayItemInput[];
+  /** Gio lam / ngay (policy). Mac dinh 9. */
+  workHoursPerDay?: number | null;
+  /** Ngay chuan chia luong CB. Mac dinh so ngay lich cua ky. */
+  standardWorkingDays?: number | null;
 };
 
 export type ProvisionalPayrollLine = {
@@ -35,37 +43,27 @@ export type ProvisionalPayrollLine = {
 export type ProvisionalPayrollEstimate = {
   period: string;
   baseSalary: number;
-  workHoursPerDay: number;
-  calendarDays: number;
-  standardDays: number;
-  workedDays: number;
-  dailyRate: number;
-  hourlyRate: number;
-  baseProrated: number;
   overtimeHours: number;
-  overtimeHourPay: number;
   overtimeDays: number;
+  overtimeHourPay: number;
   overtimeDayPay: number;
   commission: number;
   penalty: number;
   otherEarnings: number;
   otherDeductions: number;
   gross: number;
+  /** Don gia gio OT da dung de quy doi (0 neu khong quy doi). */
+  overtimeHourlyRate: number;
+  overtimeDayRate: number;
+  workHoursPerDay: number;
+  standardWorkingDays: number;
+  overtimeEstimated: boolean;
   lines: ProvisionalPayrollLine[];
-  assumptions: {
-    usedAttendanceDays: boolean;
-    usedElapsedDaysInMonth: boolean;
-    usedCalendarDaysAsStandard: boolean;
-    overtimeRateFromBase: boolean;
-  };
 };
 
-const SALARY_PROFILE = new Set([
-  'BASE_SALARY',
-  'PROBATION_SALARY',
-  'CONFIRMATION',
-  'RAISE_6M',
-]);
+/** Satellite hồ sơ — fan-out từ đơn lương CB, không cộng dồn vào kỳ. */
+const SALARY_PROFILE_SATELLITES = new Set(['PROBATION_SALARY', 'CONFIRMATION', 'RAISE_6M']);
+const DEFAULT_WORK_HOURS_PER_DAY = 9;
 
 function toNumber(value: unknown): number {
   if (value == null || value === '') return 0;
@@ -77,31 +75,19 @@ function toNumber(value: unknown): number {
   return Number.isFinite(n) ? n : 0;
 }
 
-export function calendarDaysInPeriod(period: string): number {
-  const match = /^(\d{4})-(\d{2})$/.exec(period);
-  if (!match) return 30;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+function roundMoney(value: number): number {
+  if (!Number.isFinite(value) || value === 0) return 0;
+  return Math.round(value);
 }
 
-/** So ngay da qua trong ky (UTC). Ky hien tai → ngay hom nay; ky qua → du thang; ky tuong lai → 0. */
-export function elapsedDaysInPeriod(period: string, now = new Date()): number {
-  const match = /^(\d{4})-(\d{2})$/.exec(period);
-  if (!match) return 0;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const calendarDays = calendarDaysInPeriod(period);
-  const nowYear = now.getUTCFullYear();
-  const nowMonth = now.getUTCMonth() + 1;
-  if (year < nowYear || (year === nowYear && month < nowMonth)) {
-    return calendarDays;
+/** Ban ghi cu: «OT N ngay × …»; ban ghi moi: hours = N ngay. */
+function overtimeDayQuantityFromItem(item: ProvisionalPayItemInput, hoursFallback: number): number {
+  const fromReason = item.reason?.match(/OT\s+(\d+(?:\.\d+)?)\s+ngay/i);
+  if (fromReason) {
+    const n = Number(fromReason[1]);
+    if (Number.isFinite(n) && n > 0) return n;
   }
-  if (year > nowYear || (year === nowYear && month > nowMonth)) {
-    return 0;
-  }
-  const day = now.getUTCDate();
-  return Math.min(Math.max(day, 0), calendarDays);
+  return hoursFallback > 0 ? hoursFallback : 0;
 }
 
 function isActiveItem(item: ProvisionalPayItemInput) {
@@ -119,47 +105,51 @@ function isOvertimeDay(code: string) {
   return code === 'OVERTIME_DAY';
 }
 
+/** Hoa hong / thuong / li xi — cong amount tren don vao luong tam. */
 function isCommission(code: string) {
-  return /COMMISSION|HOA.?HONG|BONUS/i.test(code);
+  return /COMMISSION|HOA.?HONG|BONUS|THUONG|REWARD|LI.?XI/i.test(code);
 }
 
 function isPenalty(code: string) {
   return /PENALTY|FINE|PHAT/i.test(code);
 }
 
+export function calendarDaysInPeriod(period: string): number {
+  const match = /^(\d{4})-(\d{2})$/.exec(period);
+  if (!match) return 30;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
 /**
- * Uoc luong tam tinh:
- * - Luong CB theo ngay = base × (ngay cong / ngay chuan)
- * - Don gia gio = base / ngay chuan / workHoursPerDay (chua nhan he so 1.5 neu policy chua cau hinh)
- * - OT gio / OT ngay + hoa hong − phat tu don Lark ky hien tai
+ * Tổng hợp lương tạm. OT thiếu amount → ước từ giờ/ngày × đơn giá CB.
  */
 export function estimateProvisionalPayroll(
   input: ProvisionalPayrollInput,
 ): ProvisionalPayrollEstimate | null {
-  const baseSalary = toNumber(input.baseSalary);
-  if (!input.period || baseSalary <= 0) {
-    return null;
-  }
+  if (!input.period) return null;
 
-  const calendarDays = calendarDaysInPeriod(input.period);
-  const attendanceWorking = toNumber(input.periodWorkingDays);
-  const attendanceActual = toNumber(input.actualWorkedDays);
-  const usedAttendanceDays = attendanceActual > 0 || attendanceWorking > 0;
-  const usedCalendarDaysAsStandard = !(attendanceWorking > 0);
-  const standardDays = attendanceWorking > 0 ? attendanceWorking : calendarDays;
-  // Chua co cham cong: ky dang chay chi dem den ngay hom nay (vd. 27), khong lay du 30.
-  const elapsedDays = elapsedDaysInPeriod(input.period);
-  const usedElapsedDaysInMonth = !usedAttendanceDays && elapsedDays < calendarDays;
-  const workedDays = attendanceActual > 0 ? attendanceActual : elapsedDays;
+  const profileBase = toNumber(input.baseSalary);
   const workHoursPerDay =
-    input.workHoursPerDay && input.workHoursPerDay > 0 ? input.workHoursPerDay : 9;
+    input.workHoursPerDay != null &&
+    Number.isFinite(input.workHoursPerDay) &&
+    input.workHoursPerDay > 0
+      ? input.workHoursPerDay
+      : DEFAULT_WORK_HOURS_PER_DAY;
+  const standardWorkingDays =
+    input.standardWorkingDays != null &&
+    Number.isFinite(input.standardWorkingDays) &&
+    input.standardWorkingDays > 0
+      ? input.standardWorkingDays
+      : calendarDaysInPeriod(input.period);
 
-  const dailyRate = standardDays > 0 ? baseSalary / standardDays : 0;
-  const hourlyRate = workHoursPerDay > 0 ? dailyRate / workHoursPerDay : 0;
-  const baseProrated = dailyRate * workedDays;
-
-  let overtimeHours = 0;
-  let overtimeDays = 0;
+  let baseFromItems = 0;
+  let overtimeHourHours = 0;
+  let overtimeDayQty = 0;
+  let overtimeHourPay = 0;
+  let overtimeDayPay = 0;
+  let overtimeEstimated = false;
   let commission = 0;
   let penalty = 0;
   let otherEarnings = 0;
@@ -169,39 +159,73 @@ export function estimateProvisionalPayroll(
     if (!isActiveItem(item)) continue;
     if (item.period && item.period !== input.period) continue;
     const code = (item.payItemTypeCode || '').toUpperCase();
-    if (SALARY_PROFILE.has(code)) continue;
+    if (SALARY_PROFILE_SATELLITES.has(code)) continue;
+
+    const amount = toNumber(item.amount);
+    const hours = toNumber(item.hours);
+
+    if (code === 'BASE_SALARY') {
+      baseFromItems += amount;
+      continue;
+    }
 
     if (isOvertimeHour(code)) {
-      overtimeHours += toNumber(item.hours);
+      if (hours > 0) overtimeHourHours += hours;
+      if (amount !== 0) overtimeHourPay += amount;
       continue;
     }
     if (isOvertimeDay(code)) {
-      // Neu co hours, quy doi theo workHoursPerDay; neu khong, coi amount/hours rong → 1 ngay neu amount/hours thieu?
-      const hours = toNumber(item.hours);
-      if (hours > 0 && workHoursPerDay > 0) {
-        overtimeDays += hours / workHoursPerDay;
-      } else {
-        overtimeDays += 1;
-      }
+      const days = overtimeDayQuantityFromItem(item, hours);
+      if (days > 0) overtimeDayQty += days;
+      if (amount !== 0) overtimeDayPay += amount;
       continue;
     }
     if (isCommission(code)) {
-      commission += toNumber(item.amount);
+      commission += amount;
       continue;
     }
     if (isPenalty(code)) {
-      penalty += toNumber(item.amount);
+      penalty += Math.abs(amount);
       continue;
     }
-    const amount = toNumber(item.amount);
     if (amount > 0) otherEarnings += amount;
     else if (amount < 0) otherDeductions += Math.abs(amount);
   }
 
-  const overtimeHourPay = overtimeHours * hourlyRate;
-  const overtimeDayPay = overtimeDays * dailyRate;
+  const baseSalary = baseFromItems > 0 ? baseFromItems : profileBase;
+  const hourlyRate =
+    baseSalary > 0 && standardWorkingDays > 0 && workHoursPerDay > 0
+      ? baseSalary / standardWorkingDays / workHoursPerDay
+      : 0;
+  const dayRate =
+    baseSalary > 0 && standardWorkingDays > 0 ? baseSalary / standardWorkingDays : 0;
+
+  // Bieu OT Lark thuong khong co cot tien — quy doi so luong con thieu.
+  if (overtimeHourPay === 0 && overtimeHourHours > 0 && hourlyRate > 0) {
+    overtimeHourPay = roundMoney(overtimeHourHours * hourlyRate);
+    overtimeEstimated = true;
+  }
+  if (overtimeDayPay === 0 && overtimeDayQty > 0 && dayRate > 0) {
+    overtimeDayPay = roundMoney(overtimeDayQty * dayRate);
+    overtimeEstimated = true;
+  }
+
+  const overtimeHours = overtimeHourHours;
+  const overtimeDays = overtimeDayQty;
+  const hasMoney =
+    baseSalary > 0 ||
+    overtimeHourPay !== 0 ||
+    overtimeDayPay !== 0 ||
+    commission !== 0 ||
+    penalty !== 0 ||
+    otherEarnings !== 0 ||
+    otherDeductions !== 0 ||
+    overtimeHours > 0 ||
+    overtimeDays > 0;
+  if (!hasMoney) return null;
+
   const gross =
-    baseProrated +
+    baseSalary +
     overtimeHourPay +
     overtimeDayPay +
     commission +
@@ -209,28 +233,35 @@ export function estimateProvisionalPayroll(
     penalty -
     otherDeductions;
 
-  const lines: ProvisionalPayrollLine[] = [
-    {
+  const lines: ProvisionalPayrollLine[] = [];
+  if (baseSalary > 0) {
+    lines.push({
       code: 'BASE_SALARY',
       labelKey: 'base',
-      amount: baseProrated,
-      meta: { workedDays, standardDays },
-    },
-  ];
-  if (overtimeHourPay !== 0 || overtimeHours > 0) {
+      amount: baseSalary,
+      meta: baseFromItems > 0 ? { source: 'item' } : { source: 'profile' },
+    });
+  }
+  if (overtimeHourPay !== 0 || overtimeHourHours > 0) {
     lines.push({
       code: 'OVERTIME_HOUR',
       labelKey: 'overtimeHour',
       amount: overtimeHourPay,
-      meta: { hours: overtimeHours, hourlyRate },
+      meta: {
+        ...(overtimeHourHours > 0 ? { hours: overtimeHourHours } : {}),
+        ...(overtimeEstimated && overtimeHourHours > 0 ? { estimated: 1 } : {}),
+      },
     });
   }
-  if (overtimeDayPay !== 0 || overtimeDays > 0) {
+  if (overtimeDayPay !== 0 || overtimeDayQty > 0) {
     lines.push({
       code: 'OVERTIME_DAY',
       labelKey: 'overtimeDay',
       amount: overtimeDayPay,
-      meta: { days: overtimeDays, dailyRate },
+      meta: {
+        ...(overtimeDayQty > 0 ? { days: overtimeDayQty } : {}),
+        ...(overtimeEstimated && overtimeDayQty > 0 ? { estimated: 1 } : {}),
+      },
     });
   }
   if (commission !== 0) {
@@ -249,28 +280,20 @@ export function estimateProvisionalPayroll(
   return {
     period: input.period,
     baseSalary,
-    workHoursPerDay,
-    calendarDays,
-    standardDays,
-    workedDays,
-    dailyRate,
-    hourlyRate,
-    baseProrated,
     overtimeHours,
-    overtimeHourPay,
     overtimeDays,
+    overtimeHourPay,
     overtimeDayPay,
     commission,
     penalty,
     otherEarnings,
     otherDeductions,
     gross,
+    overtimeHourlyRate: roundMoney(hourlyRate * 100) / 100,
+    overtimeDayRate: roundMoney(dayRate),
+    workHoursPerDay,
+    standardWorkingDays,
+    overtimeEstimated,
     lines,
-    assumptions: {
-      usedAttendanceDays,
-      usedElapsedDaysInMonth,
-      usedCalendarDaysAsStandard,
-      overtimeRateFromBase: true,
-    },
   };
 }

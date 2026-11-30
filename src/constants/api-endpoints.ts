@@ -12,7 +12,6 @@ export const API_ENDPOINTS = {
     STEP_UP_VERIFY: `${API_PREFIX}/auth/step-up/verify`,
   },
   EMPLOYEES: `${API_PREFIX}/employees`,
-  EMPLOYEE_SYNC: `${API_PREFIX}/employee-sync`,
   IMPORTS: `${API_PREFIX}/imports`,
   ATTENDANCE: `${API_PREFIX}/attendance`,
   PENALTIES: `${API_PREFIX}/penalties`,

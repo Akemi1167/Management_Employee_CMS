@@ -14,6 +14,53 @@ export function previousPeriod() {
   return `${now.getFullYear()}-${month}`;
 }
 
+export function nextPeriod(now = new Date()) {
+  const date = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  return `${date.getFullYear()}-${month}`;
+}
+
+/** Gợi ý khoảng ngày cố định cho Sync setup Approval → Base (tháng tới). */
+export function periodDateRangeLabel(period: string) {
+  const match = /^(\d{4})-(\d{2})$/.exec(period);
+  if (!match) return period;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const mm = String(month).padStart(2, '0');
+  return {
+    start: `${year}/${mm}/01`,
+    end: `${year}/${mm}/${String(lastDay).padStart(2, '0')}`,
+  };
+}
+
+/**
+ * Nhắc trước đầu tháng: trong `leadDays` ngày cuối tháng hiện tại
+ * → gợi ý Date range tháng tới; ngày 1 → kiểm tra lại khoảng tháng hiện tại.
+ */
+export function getLarkBaseSyncRangeReminder(now = new Date(), leadDays = 3) {
+  const year = now.getFullYear();
+  const monthIndex = now.getMonth();
+  const day = now.getDate();
+  const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
+  const daysUntilMonthEnd = daysInMonth - day;
+  const nearMonthEnd = daysUntilMonthEnd < leadDays;
+  const monthStart = day === 1;
+  const targetPeriod = monthStart
+    ? `${year}-${String(monthIndex + 1).padStart(2, '0')}`
+    : nextPeriod(now);
+  const range = periodDateRangeLabel(targetPeriod);
+  return {
+    active: nearMonthEnd || monthStart,
+    leadDays,
+    daysUntilMonthEnd,
+    monthStart,
+    upcomingPeriod: targetPeriod,
+    suggestedStart: range.start,
+    suggestedEnd: range.end,
+  };
+}
+
 export function listPeriods(options?: { monthsBack?: number; monthsAhead?: number; include?: string }) {
   const monthsBack = options?.monthsBack ?? 24;
   const monthsAhead = options?.monthsAhead ?? 1;

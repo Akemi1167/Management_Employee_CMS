@@ -39,6 +39,7 @@ import {
   toDateInput,
 } from '@/lib/period';
 import { estimateProvisionalPayroll } from '@/lib/provisional-payroll';
+import { resolvePayrollPolicy } from '@/services/payroll-policy.service';
 import { hasAssignedWallet } from '@/lib/wallet-workflow';
 import {
   deleteEmployee,
@@ -59,7 +60,6 @@ import {
 } from '@/services/employee.service';
 import { fetchAttendance, fetchPayroll, fetchPenalties } from '@/services/hr-records.service';
 import { fetchPayItemTypes } from '@/services/pay-item.service';
-import { fetchPayrollPolicies, resolvePayrollPolicy } from '@/services/payroll-policy.service';
 import { fetchUsers } from '@/services/user.service';
 import { useAuthStore } from '@/stores/auth-store';
 import type {
@@ -263,7 +263,6 @@ export function EmployeeDetailPage() {
               canWallet={has(PERMISSION.WALLET_READ) || has(PERMISSION.WALLET_WRITE)}
               canComplaints={has(PERMISSION.COMPLAINT_READ)}
               canPayItems={has(PERMISSION.PAYITEM_READ)}
-              canAttendance={has(PERMISSION.ATTENDANCE_READ)}
               canRecords={visibleTabs.includes('records')}
               period={period}
             />
@@ -369,6 +368,10 @@ function EmployeeHeroSummary({ employee }: { employee: Employee }) {
       <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Field label={t('employees.department')} value={employee.departmentCode || '—'} />
         <Field label={t('employees.region')} value={employee.regionCode || '—'} />
+        <Field
+          label={t('employees.workMode')}
+          value={employee.workMode ? t(`workMode.${employee.workMode}`) : '—'}
+        />
         <Field label={t('employees.position')} value={employee.position || '—'} />
         <Field label={t('employees.hiredAt')} value={formatDay(employee.hiredAt)} />
         <Field label={t('employees.baseSalary')} value={moneyText(employee.baseSalary)} />
@@ -389,7 +392,6 @@ function EmployeeOverviewPanel({
   canWallet,
   canComplaints,
   canPayItems,
-  canAttendance,
   canRecords,
   period,
 }: {
@@ -401,7 +403,6 @@ function EmployeeOverviewPanel({
   canWallet: boolean;
   canComplaints: boolean;
   canPayItems: boolean;
-  canAttendance: boolean;
   canRecords: boolean;
   period: string;
 }) {
@@ -421,46 +422,34 @@ function EmployeeOverviewPanel({
     queryFn: () => fetchEmployeeLarkPayItems(employeeId),
     enabled: Boolean(employeeId) && canRecords,
   });
-  const policyResolve = useQuery({
+  const payrollPolicy = useQuery({
     queryKey: ['payroll-policy-resolve', employeeId],
     queryFn: () => resolvePayrollPolicy({ employeeId }),
-    enabled: Boolean(employeeId) && canPayItems,
+    enabled: Boolean(employeeId) && canRecords,
+    staleTime: 5 * 60_000,
   });
-  /** Overview khong bat buoc chon ky — mac dinh thang hien tai de luon hien luong tam tinh. */
+  /** Overview khong bat buoc chon ky — mac dinh thang hien tai de luon hien luong tam. */
   const estimatePeriod = period || currentPeriod();
-  const attendance = useQuery({
-    queryKey: ['employee-attendance-overview', employeeId, estimatePeriod],
-    queryFn: () =>
-      fetchAttendance({
-        employeeId,
-        period: estimatePeriod,
-        page: 1,
-        pageSize: 5,
-        source: 'published',
-      }),
-    enabled: Boolean(employeeId) && Boolean(estimatePeriod) && canAttendance,
-  });
   const allLark = larkItems.data?.items ?? [];
-  const attendanceRow = attendance.data?.items?.[0];
+  const workHoursPerDay = payrollPolicy.data?.policy?.workHoursPerDay ?? 9;
+  const standardWorkingDays = useMemo(() => {
+    const otItem = payrollPolicy.data?.policy?.items?.find((item) =>
+      /^(OVERTIME|OVERTIME_HOUR|OVERTIME_DAY)$/i.test(item.code),
+    );
+    return otItem?.rateDivisorDays && otItem.rateDivisorDays > 0
+      ? otItem.rateDivisorDays
+      : undefined;
+  }, [payrollPolicy.data?.policy?.items]);
   const provisional = useMemo(
     () =>
       estimateProvisionalPayroll({
         period: estimatePeriod,
         baseSalary: employee.baseSalary,
-        workHoursPerDay: policyResolve.data?.policy?.workHoursPerDay ?? 9,
-        actualWorkedDays:
-          attendanceRow?.actualWorkedDays ?? attendanceRow?.summary?.actualWorkedDays,
-        periodWorkingDays:
-          attendanceRow?.periodWorkingDays ?? attendanceRow?.summary?.periodWorkingDays,
         items: allLark,
+        workHoursPerDay,
+        standardWorkingDays,
       }),
-    [
-      estimatePeriod,
-      employee.baseSalary,
-      policyResolve.data?.policy?.workHoursPerDay,
-      attendanceRow,
-      allLark,
-    ],
+    [estimatePeriod, employee.baseSalary, allLark, workHoursPerDay, standardWorkingDays],
   );
   /**
    * Luong co ban lay tu ho so ca nhan (employee.baseSalary) — khong cong tu dong Lark.
@@ -488,19 +477,40 @@ function EmployeeOverviewPanel({
       }, 0),
     [larkForTotals],
   );
-  const larkHoursTotal = useMemo(
+  const larkOtHourTotal = useMemo(
     () =>
       larkForTotals.reduce((sum, item) => {
-        if (!isOvertimePayItemCode(item.payItemTypeCode)) return sum;
+        const code = (item.payItemTypeCode || '').toUpperCase();
+        if (code !== 'OVERTIME' && code !== 'OVERTIME_HOUR') return sum;
         return sum + payItemAmountNumber(item.hours);
       }, 0),
     [larkForTotals],
   );
+  const larkOtDayTotal = useMemo(
+    () =>
+      larkForTotals.reduce((sum, item) => {
+        if ((item.payItemTypeCode || '').toUpperCase() !== 'OVERTIME_DAY') return sum;
+        return sum + overtimeDayQuantity(item);
+      }, 0),
+    [larkForTotals],
+  );
   const byType = useMemo(() => {
-    const map = new Map<string, { count: number; amount: number; hours: number }>();
+    const map = new Map<string, { code: string; label: string; count: number; amount: number; hours: number }>();
     for (const item of larkForTotals) {
-      const key = item.payItemTypeCode || '—';
-      const current = map.get(key) ?? { count: 0, amount: 0, hours: 0 };
+      const code = item.payItemTypeCode || '—';
+      const upper = code.toUpperCase();
+      const reason = (item.reason || '').trim();
+      // Thuong: tach chip theo loai (THÂM NIÊN / LÌ XÌ / THÁNG 13) luu trong reason.
+      const isBonus = /^(BONUS|COMMISSION)$/.test(upper);
+      const bonusLabel = isBonus && reason ? reason.split(' · ')[0]?.trim() || reason : '';
+      const key = bonusLabel ? `${code}::${bonusLabel}` : code;
+      const current = map.get(key) ?? {
+        code,
+        label: bonusLabel || code,
+        count: 0,
+        amount: 0,
+        hours: 0,
+      };
       current.count += 1;
       current.amount += payItemAmountNumber(item.amount);
       current.hours += payItemAmountNumber(item.hours);
@@ -541,15 +551,6 @@ function EmployeeOverviewPanel({
                   {moneyText(provisional.gross)}
                 </p>
               </div>
-              <div>
-                <p className={`text-[11px] uppercase tracking-wide ${textSubtle}`}>
-                  {t('employees.overviewProvisionalDays')}
-                </p>
-                <p className="text-sm tabular-nums text-[#eef0f6]">
-                  {formatHoursTotal(provisional.workedDays)} /{' '}
-                  {formatHoursTotal(provisional.standardDays)}
-                </p>
-              </div>
               {provisional.overtimeHours > 0 ? (
                 <div>
                   <p className={`text-[11px] uppercase tracking-wide ${textSubtle}`}>
@@ -557,6 +558,16 @@ function EmployeeOverviewPanel({
                   </p>
                   <p className="text-sm tabular-nums text-[#eef0f6]">
                     {formatHoursTotal(provisional.overtimeHours)}
+                  </p>
+                </div>
+              ) : null}
+              {provisional.overtimeDays > 0 ? (
+                <div>
+                  <p className={`text-[11px] uppercase tracking-wide ${textSubtle}`}>
+                    {t('employees.overviewLarkDays')}
+                  </p>
+                  <p className="text-sm tabular-nums text-[#eef0f6]">
+                    {formatHoursTotal(provisional.overtimeDays)}
                   </p>
                 </div>
               ) : null}
@@ -574,18 +585,16 @@ function EmployeeOverviewPanel({
                 </div>
               ))}
             </div>
-            <p className={`mt-3 text-xs ${textSubtle}`}>
-              {provisional.assumptions.usedAttendanceDays
-                ? t('employees.overviewProvisionalFromAttendance')
-                : provisional.assumptions.usedElapsedDaysInMonth
-                  ? t('employees.overviewProvisionalFromElapsed', {
-                      days: provisional.workedDays,
-                    })
-                  : t('employees.overviewProvisionalFromCalendar')}{' '}
-              {t('employees.overviewProvisionalOtNote', {
-                hoursPerDay: provisional.workHoursPerDay,
-              })}
-            </p>
+            {provisional.overtimeEstimated ? (
+              <p className={`mt-3 text-xs ${textSubtle}`}>
+                {t('employees.overviewProvisionalOtNote', {
+                  hoursPerDay: provisional.workHoursPerDay,
+                  days: provisional.standardWorkingDays,
+                })}
+              </p>
+            ) : (
+              <p className={`mt-3 text-xs ${textSubtle}`}>{t('employees.overviewProvisionalSumOnly')}</p>
+            )}
           </>
         ) : (
           <p className={`mt-3 text-sm ${textSubtle}`}>{t('employees.overviewProvisionalNeedBase')}</p>
@@ -621,17 +630,27 @@ function EmployeeOverviewPanel({
                     {larkForTotals.length}
                   </p>
                 </div>
-                {larkHoursTotal > 0 ? (
+                {larkOtHourTotal > 0 ? (
                   <div>
                     <p className={`text-[11px] uppercase tracking-wide ${textSubtle}`}>
                       {t('employees.overviewLarkHours')}
                     </p>
                     <p className="text-2xl font-semibold tabular-nums text-[#86efac]">
-                      {formatHoursTotal(larkHoursTotal)}
+                      {formatHoursTotal(larkOtHourTotal)}
                     </p>
                   </div>
                 ) : null}
-                {larkMoneyTotal > 0 || larkHoursTotal === 0 ? (
+                {larkOtDayTotal > 0 ? (
+                  <div>
+                    <p className={`text-[11px] uppercase tracking-wide ${textSubtle}`}>
+                      {t('employees.overviewLarkDays')}
+                    </p>
+                    <p className="text-2xl font-semibold tabular-nums text-[#86efac]">
+                      {formatHoursTotal(larkOtDayTotal)}
+                    </p>
+                  </div>
+                ) : null}
+                {larkMoneyTotal > 0 || (larkOtHourTotal === 0 && larkOtDayTotal === 0) ? (
                   <div>
                     <p className={`text-[11px] uppercase tracking-wide ${textSubtle}`}>
                       {t('payItems.amount')}
@@ -651,22 +670,39 @@ function EmployeeOverviewPanel({
                 </div>
               </div>
               <div className="flex flex-wrap gap-2">
-                {byType.map(([type, stats]) => {
-                  const overtime = isOvertimePayItemCode(type);
-                  const detail = overtime
-                    ? formatHoursTotal(stats.hours)
-                    : moneyText(stats.amount);
+                {byType.map(([key, stats]) => {
+                  const code = stats.code.toUpperCase();
+                  const isOtDay = code === 'OVERTIME_DAY';
+                  const isOtHour = code === 'OVERTIME' || code === 'OVERTIME_HOUR';
+                  const isBonus = /^(BONUS|COMMISSION)$/.test(code);
+                  const dayQty = isOtDay
+                    ? larkForTotals
+                        .filter((item) => (item.payItemTypeCode || '').toUpperCase() === 'OVERTIME_DAY')
+                        .reduce((sum, item) => sum + overtimeDayQuantity(item), 0)
+                    : 0;
+                  const qtyLabel = isOtDay
+                    ? dayQty > 0
+                      ? t('employees.overviewLarkQtyDays', { n: formatHoursTotal(dayQty) })
+                      : ''
+                    : isOtHour && stats.hours > 0
+                      ? t('employees.overviewLarkQtyHours', { n: formatHoursTotal(stats.hours) })
+                      : !isOtDay && !isOtHour && stats.amount !== 0
+                        ? moneyText(stats.amount)
+                        : '';
+                  const chipTitle = isBonus && stats.label !== stats.code
+                    ? stats.label
+                    : typeLabel(stats.code);
                   return (
                     <span
-                      key={type}
+                      key={key}
                       className="rounded-md border border-[#2a3040] bg-[#12151c] px-2.5 py-1 text-xs text-[#eef0f6]"
-                      title={`${type} · ${detail}`}
+                      title={`${chipTitle} · ${stats.count}${qtyLabel ? ` · ${qtyLabel}` : ''}`}
                     >
-                      <span className="font-medium text-[#4ade80]">{typeLabel(type)}</span>
+                      <span className="font-medium text-[#4ade80]">{chipTitle}</span>
                       <span className={textSubtle}>
                         {' '}
                         · {stats.count}
-                        {overtime && stats.hours > 0 ? ` · ${formatHoursTotal(stats.hours)}` : ''}
+                        {qtyLabel ? ` · ${qtyLabel}` : ''}
                       </span>
                     </span>
                   );
@@ -682,10 +718,6 @@ function EmployeeOverviewPanel({
         <h2 className="mb-3 text-sm font-semibold text-[#eef0f6]">{t('employees.tabs.overview')}</h2>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label={t('employees.workEmail')} value={employee.workEmail || '—'} />
-          <Field
-            label={t('employees.payrollPolicy')}
-            value={employee.payrollPolicyCode || t('employees.payrollPolicyNone')}
-          />
           <Field label={t('employees.terminatedAt')} value={formatDay(employee.terminatedAt)} />
           <Field
             label={t('employees.wallet')}
@@ -814,20 +846,6 @@ function EmployeeProfileCard({ employee }: { employee: Employee }) {
   const [raiseMax, setRaiseMax] = useState(employee.raiseMax ?? '');
   const [employmentStatus, setEmploymentStatus] = useState(employee.employmentStatus);
   const [payrollProcess, setPayrollProcess] = useState<string>(employee.payrollProcess ?? 'INTERNAL');
-  const [payrollPolicyCode, setPayrollPolicyCode] = useState(
-    employee.payrollPolicyLocked && employee.payrollPolicyCode ? employee.payrollPolicyCode : '',
-  );
-  const canReadPolicies = useAuthStore((s) => s.hasPermission(PERMISSION.PAYITEM_READ));
-  const policies = useQuery({
-    queryKey: ['payroll-policies'],
-    queryFn: fetchPayrollPolicies,
-    enabled: canReadPolicies,
-  });
-  const resolvedPolicy = useQuery({
-    queryKey: ['payroll-policy-resolve', employee.id],
-    queryFn: () => resolvePayrollPolicy({ employeeId: employee.id }),
-    enabled: canReadPolicies,
-  });
   const [terminatedAt, setTerminatedAt] = useState(toDateInput(employee.terminatedAt));
   const [reason, setReason] = useState('');
   const [deleteReason, setDeleteReason] = useState('');
@@ -848,9 +866,6 @@ function EmployeeProfileCard({ employee }: { employee: Employee }) {
     setRaiseMax(employee.raiseMax ?? '');
     setEmploymentStatus(employee.employmentStatus);
     setPayrollProcess(employee.payrollProcess ?? 'INTERNAL');
-    setPayrollPolicyCode(
-      employee.payrollPolicyLocked && employee.payrollPolicyCode ? employee.payrollPolicyCode : '',
-    );
     setTerminatedAt(toDateInput(employee.terminatedAt));
   }, [employee]);
 
@@ -900,11 +915,6 @@ function EmployeeProfileCard({ employee }: { employee: Employee }) {
       raiseMax: raiseMax.trim() ? raiseMax.trim() : null,
       reason: reason.trim(),
     };
-    const nextPolicy = payrollPolicyCode.trim() || null;
-    const currentPolicy = employee.payrollPolicyLocked ? employee.payrollPolicyCode ?? null : null;
-    if (nextPolicy !== currentPolicy) {
-      body.payrollPolicyCode = nextPolicy;
-    }
     if (employmentStatus === 'TERMINATED') {
       if (terminatedIso) body.terminatedAt = terminatedIso;
     } else {
@@ -925,7 +935,6 @@ function EmployeeProfileCard({ employee }: { employee: Employee }) {
       setConfirmKind(null);
       toast.success(t('employees.profileSaved'));
       void queryClient.invalidateQueries({ queryKey: ['employee', employee.id] });
-      void queryClient.invalidateQueries({ queryKey: ['payroll-policy-resolve', employee.id] });
     },
     onError: (error) =>
       runOrStepUp(error, () =>
@@ -1018,19 +1027,6 @@ function EmployeeProfileCard({ employee }: { employee: Employee }) {
             </Link>
           </div>
           <Field label={t('employees.workEmail')} value={employee.workEmail || '—'} />
-          <div>
-            <p className="text-[11px] uppercase text-[#9aa3b5]">{t('employees.payrollPolicy')}</p>
-            {resolvedPolicy.data?.policy ? (
-              <Link
-                to={`/payroll-policies/${resolvedPolicy.data.policy.id}`}
-                className="text-sm text-[#4ade80] hover:underline"
-              >
-                {resolvedPolicy.data.policy.code} · {resolvedPolicy.data.policy.name}
-              </Link>
-            ) : (
-              <p className="text-sm">{employee.payrollPolicyCode || t('employees.payrollPolicyNone')}</p>
-            )}
-          </div>
           <Field label={t('employees.hiredAt')} value={formatDay(employee.hiredAt)} />
           <Field label={t('employees.terminatedAt')} value={formatDay(employee.terminatedAt)} />
           <Field label={t('employees.baseSalary')} value={moneyText(employee.baseSalary)} />
@@ -1136,20 +1132,6 @@ function EmployeeProfileCard({ employee }: { employee: Employee }) {
                 <option value="INTERNAL">{t('payrollProcess.INTERNAL')}</option>
                 <option value="LARK">{t('payrollProcess.LARK')}</option>
               </Select>
-            </div>
-            <div className="space-y-1.5">
-              <Label>{t('employees.payrollPolicy')}</Label>
-              <Select value={payrollPolicyCode} onChange={(e) => setPayrollPolicyCode(e.target.value)}>
-                <option value="">{t('employees.payrollPolicyFollowDept')}</option>
-                {(policies.data?.items ?? [])
-                  .filter((policy) => policy.enabled || policy.code === payrollPolicyCode)
-                  .map((policy) => (
-                    <option key={policy.code} value={policy.code}>
-                      {policy.code} · {policy.name}
-                    </option>
-                  ))}
-              </Select>
-              <p className={`text-[10px] ${textSubtle}`}>{t('employees.payrollPolicyHint')}</p>
             </div>
             {employmentStatus === 'TERMINATED' ? (
               <div className="space-y-1.5">
@@ -1796,7 +1778,7 @@ function EmployeeLarkPayItemsPanel({
     { key: 'amount', header: t('payItems.amount'), render: (row) => moneyText(row.amount) },
     {
       key: 'reason',
-      header: t('payItems.reason'),
+      header: t('employees.larkPayItems.bonusKindOrReason'),
       render: (row) => row.reason || '—',
     },
     {
@@ -1943,6 +1925,20 @@ function isLarkPenaltyPayItem(item: PayItem) {
 
 function isOvertimePayItemCode(code: string | null | undefined) {
   return /^(OVERTIME|OVERTIME_HOUR|OVERTIME_DAY)$/i.test(code || '');
+}
+
+/**
+ * So ngay OT tren don OVERTIME_DAY.
+ * Sync moi: field hours = so ngay.
+ * Ban ghi cu (da quy doi ngay × gio/ngay): doc so ngay tu reason «OT N ngay…».
+ */
+function overtimeDayQuantity(item: { hours?: unknown; reason?: string | null }): number {
+  const fromReason = item.reason?.match(/OT\s+(\d+(?:\.\d+)?)\s+ngay/i);
+  if (fromReason) {
+    const n = Number(fromReason[1]);
+    if (Number.isFinite(n) && n > 0) return n;
+  }
+  return payItemAmountNumber(item.hours);
 }
 
 function payItemAmountNumber(amount: unknown): number {

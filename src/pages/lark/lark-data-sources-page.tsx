@@ -26,7 +26,7 @@ import { Switch } from '@/components/ui/switch';
 import { PERMISSION } from '@/constants/api-endpoints';
 import { cardClass, textColumnHeader, textSubtle } from '@/constants/theme';
 import { getApiErrorMessage } from '@/lib/api-client';
-import { formatDate } from '@/lib/period';
+import { formatDate, formatPeriod, getLarkBaseSyncRangeReminder } from '@/lib/period';
 import { cn } from '@/lib/utils';
 import {
   fetchLarkAppSettings,
@@ -84,12 +84,18 @@ interface SourceForm {
   fullNameField: string;
   departmentCodeField: string;
   regionCodeField: string;
+  workModeField: string;
   hiredAtField: string;
   terminatedAtField: string;
   employmentStatusField: string;
   positionField: string;
   occurredOnField: string;
   hoursField: string;
+  overtimeKindField: string;
+  overtimeDaysField: string;
+  overtimeDayOnField: string;
+  bonusKindField: string;
+  bonusPeriodField: string;
   amountField: string;
   probationSalaryField: string;
   confirmedSalaryField: string;
@@ -119,12 +125,18 @@ function emptyForm(): SourceForm {
     fullNameField: '',
     departmentCodeField: '',
     regionCodeField: '',
+    workModeField: '',
     hiredAtField: '',
     terminatedAtField: '',
     employmentStatusField: '',
     positionField: '',
     occurredOnField: '',
     hoursField: '',
+    overtimeKindField: '',
+    overtimeDaysField: '',
+    overtimeDayOnField: '',
+    bonusKindField: '',
+    bonusPeriodField: '',
     amountField: '',
     probationSalaryField: '',
     confirmedSalaryField: '',
@@ -156,12 +168,18 @@ function fromSource(source: LarkDataSource): SourceForm {
     fullNameField: source.fieldMap?.fullName ?? '',
     departmentCodeField: source.fieldMap?.departmentCode ?? '',
     regionCodeField: source.fieldMap?.regionCode ?? '',
+    workModeField: source.fieldMap?.workMode ?? '',
     hiredAtField: source.fieldMap?.hiredAt ?? '',
     terminatedAtField: source.fieldMap?.terminatedAt ?? '',
     employmentStatusField: source.fieldMap?.employmentStatus ?? '',
     positionField: source.fieldMap?.position ?? '',
     occurredOnField: source.fieldMap?.occurredOn ?? '',
     hoursField: source.fieldMap?.hours ?? '',
+    overtimeKindField: source.fieldMap?.overtimeKind ?? '',
+    overtimeDaysField: source.fieldMap?.overtimeDays ?? '',
+    overtimeDayOnField: source.fieldMap?.overtimeDayOn ?? '',
+    bonusKindField: source.fieldMap?.bonusKind ?? '',
+    bonusPeriodField: source.fieldMap?.bonusPeriod ?? '',
     amountField: source.fieldMap?.amount ?? '',
     probationSalaryField: source.fieldMap?.probationSalary ?? '',
     confirmedSalaryField: source.fieldMap?.confirmedSalary ?? '',
@@ -180,12 +198,18 @@ function toPayload(form: SourceForm) {
       fullName: form.fullNameField,
       departmentCode: form.departmentCodeField,
       regionCode: form.regionCodeField,
+      workMode: form.workModeField,
       hiredAt: form.hiredAtField,
       terminatedAt: form.terminatedAtField,
       employmentStatus: form.employmentStatusField,
       position: form.positionField,
       occurredOn: form.occurredOnField,
       hours: form.hoursField,
+      overtimeKind: form.overtimeKindField,
+      overtimeDays: form.overtimeDaysField,
+      overtimeDayOn: form.overtimeDayOnField,
+      bonusKind: form.bonusKindField,
+      bonusPeriod: form.bonusPeriodField,
       amount: form.amountField,
       probationSalary: form.probationSalaryField,
       confirmedSalary: form.confirmedSalaryField,
@@ -234,12 +258,18 @@ function applySuggestedFieldMap(form: SourceForm, suggested?: Record<string, str
     fullNameField: pick(form.fullNameField, 'fullName'),
     departmentCodeField: pick(form.departmentCodeField, 'departmentCode'),
     regionCodeField: pick(form.regionCodeField, 'regionCode'),
+    workModeField: pick(form.workModeField, 'workMode'),
     hiredAtField: pick(form.hiredAtField, 'hiredAt'),
     terminatedAtField: pick(form.terminatedAtField, 'terminatedAt'),
     employmentStatusField: pick(form.employmentStatusField, 'employmentStatus'),
     positionField: pick(form.positionField, 'position'),
     occurredOnField: pick(form.occurredOnField, 'occurredOn'),
     hoursField: pick(form.hoursField, 'hours'),
+    overtimeKindField: pick(form.overtimeKindField, 'overtimeKind'),
+    overtimeDaysField: pick(form.overtimeDaysField, 'overtimeDays'),
+    overtimeDayOnField: pick(form.overtimeDayOnField, 'overtimeDayOn'),
+    bonusKindField: pick(form.bonusKindField, 'bonusKind'),
+    bonusPeriodField: pick(form.bonusPeriodField, 'bonusPeriod'),
     amountField: pick(form.amountField, 'amount'),
     probationSalaryField: pick(form.probationSalaryField, 'probationSalary'),
     confirmedSalaryField: pick(form.confirmedSalaryField, 'confirmedSalary'),
@@ -251,11 +281,21 @@ function applySuggestedFieldMap(form: SourceForm, suggested?: Record<string, str
   };
 }
 
+function isOvertimePayItemTypeCode(code: string) {
+  return /^(OVERTIME|OVERTIME_HOUR|OVERTIME_DAY)$/i.test(code.trim());
+}
+
+function isBonusPayItemTypeCode(code: string) {
+  return /^(BONUS|COMMISSION)$/i.test(code.trim());
+}
+
 interface AppSettingsForm {
   enabled: boolean;
   baseUrl: string;
   appId: string;
   appSecret: string;
+  employeeSyncIntervalMinutes: number;
+  payItemSyncIntervalMinutes: number;
 }
 
 function appSettingsFromApi(settings: LarkAppSettings): AppSettingsForm {
@@ -264,11 +304,13 @@ function appSettingsFromApi(settings: LarkAppSettings): AppSettingsForm {
     baseUrl: settings.baseUrl || 'https://open.larksuite.com',
     appId: settings.appId ?? '',
     appSecret: '',
+    employeeSyncIntervalMinutes: settings.employeeSyncIntervalMinutes ?? 15,
+    payItemSyncIntervalMinutes: settings.payItemSyncIntervalMinutes ?? 30,
   };
 }
 
 export function LarkDataSourcesPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
   const canWrite = useAuthStore((s) => s.hasPermission(PERMISSION.LARK_DATASOURCE_WRITE));
   const canSyncPayItems = useAuthStore((s) => s.hasPermission(PERMISSION.PAYITEM_WRITE));
@@ -366,13 +408,21 @@ export function LarkDataSourcesPage() {
         if (!form.employeeCodeField.trim()) {
           throw new Error(t('larkSources.moneyMapNeedEmployeeCode'));
         }
-        if (!form.amountField.trim() && !form.hoursField.trim()) {
+        const ot = isOvertimePayItemTypeCode(form.defaultPayItemTypeCode);
+        if (
+          !form.amountField.trim() &&
+          !form.hoursField.trim() &&
+          !(ot && form.overtimeDaysField.trim())
+        ) {
           const boundType = bindableTypes.find(
             (type) => type.code === form.defaultPayItemTypeCode.trim().toUpperCase(),
           );
           if (!boundType?.defaultAmount?.trim()) {
             throw new Error(t('larkSources.moneyMapNeedAmountOrHours'));
           }
+        }
+        if (ot && !form.overtimeKindField.trim()) {
+          throw new Error(t('larkSources.overtimeMapNeedKind'));
         }
       }
       const body = toPayload(form);
@@ -447,6 +497,8 @@ export function LarkDataSourcesPage() {
         baseUrl: syncedAppForm.baseUrl.trim() || undefined,
         appId: syncedAppForm.appId.trim() || undefined,
         appSecret: syncedAppForm.appSecret.trim() || undefined,
+        employeeSyncIntervalMinutes: syncedAppForm.employeeSyncIntervalMinutes,
+        payItemSyncIntervalMinutes: syncedAppForm.payItemSyncIntervalMinutes,
       });
     },
     onSuccess: (result) => {
@@ -709,6 +761,7 @@ export function LarkDataSourcesPage() {
   const tables = inspect?.tables ?? [];
   const sheets = inspect?.sheets ?? [];
   const fieldNames = inspect?.fields.map((field) => field.name).filter(Boolean) ?? [];
+  const larkSyncReminder = useMemo(() => getLarkBaseSyncRangeReminder(), []);
 
   return (
     <PageContainer>
@@ -732,6 +785,27 @@ export function LarkDataSourcesPage() {
           ) : null
         }
       />
+
+      <div
+        className={cn(
+          cardClass,
+          'mb-4 p-3 text-sm',
+          larkSyncReminder.active
+            ? 'border border-[#fbbf24]/40 bg-[#fbbf24]/10 text-[#fde68a]'
+            : textSubtle,
+        )}
+      >
+        <p className="text-sm font-medium text-[#eef0f6]">{t('larkSources.syncRangeChecklistTitle')}</p>
+        <p className="mt-1">
+          {larkSyncReminder.active
+            ? t('larkSources.syncRangeChecklist', {
+                period: formatPeriod(larkSyncReminder.upcomingPeriod, i18n.language),
+                start: larkSyncReminder.suggestedStart,
+                end: larkSyncReminder.suggestedEnd,
+              })
+            : t('larkSources.syncRangeChecklistIdle', { leadDays: larkSyncReminder.leadDays })}
+        </p>
+      </div>
 
       <div className={cn(cardClass, 'mb-4 space-y-3 p-3')}>
         <div className="flex flex-wrap items-start justify-between gap-2">
@@ -809,6 +883,58 @@ export function LarkDataSourcesPage() {
                     setAppForm({ ...syncedAppForm, appSecret: event.target.value })
                   }
                 />
+              </Field>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <Field label={t('larkSources.employeeSyncInterval')}>
+                <Input
+                  type="number"
+                  min={0}
+                  max={1440}
+                  value={syncedAppForm.employeeSyncIntervalMinutes}
+                  disabled={!canWrite}
+                  onChange={(event) =>
+                    setAppForm({
+                      ...syncedAppForm,
+                      employeeSyncIntervalMinutes: Math.max(
+                        0,
+                        Math.min(1440, Number(event.target.value) || 0),
+                      ),
+                    })
+                  }
+                />
+                <p className={cn('text-[11px]', textSubtle)}>
+                  {t('larkSources.syncIntervalHint', {
+                    source: t(
+                      `larkSources.intervalSource.${appSettings.data?.employeeSyncIntervalSource ?? 'env'}`,
+                    ),
+                  })}
+                </p>
+              </Field>
+              <Field label={t('larkSources.payItemSyncInterval')}>
+                <Input
+                  type="number"
+                  min={0}
+                  max={1440}
+                  value={syncedAppForm.payItemSyncIntervalMinutes}
+                  disabled={!canWrite}
+                  onChange={(event) =>
+                    setAppForm({
+                      ...syncedAppForm,
+                      payItemSyncIntervalMinutes: Math.max(
+                        0,
+                        Math.min(1440, Number(event.target.value) || 0),
+                      ),
+                    })
+                  }
+                />
+                <p className={cn('text-[11px]', textSubtle)}>
+                  {t('larkSources.syncIntervalHint', {
+                    source: t(
+                      `larkSources.intervalSource.${appSettings.data?.payItemSyncIntervalSource ?? 'env'}`,
+                    ),
+                  })}
+                </p>
               </Field>
             </div>
           </div>
@@ -931,7 +1057,11 @@ export function LarkDataSourcesPage() {
                     </option>
                   ))}
                 </Select>
-                <p className={cn('text-xs', textSubtle)}>{t('larkSources.payItemTypeHint')}</p>
+                <p className={cn('text-xs', textSubtle)}>
+                  {isOvertimePayItemTypeCode(form.defaultPayItemTypeCode)
+                    ? t('larkSources.payItemTypeOvertimeHint')
+                    : t('larkSources.payItemTypeHint')}
+                </p>
               </Field>
             ) : null}
             <Field label={t('larkSources.sourceUrl')}>
@@ -1104,6 +1234,48 @@ export function LarkDataSourcesPage() {
                         />
                       </Field>
                     </>
+                  ) : isOvertimePayItemTypeCode(form.defaultPayItemTypeCode) ? (
+                    (
+                      [
+                        ['overtimeKindField', 'overtimeKind'],
+                        ['hoursField', 'overtimeHours'],
+                        ['overtimeDaysField', 'overtimeDays'],
+                        ['occurredOnField', 'overtimeStartedAt'],
+                        ['overtimeDayOnField', 'overtimeDayOn'],
+                        ['currencyField', 'currency'],
+                        ['reasonField', 'reason'],
+                        ['approvalStatusField', 'approvalStatus'],
+                        ['approvalInstanceIdField', 'approvalInstanceId'],
+                      ] as const
+                    ).map(([formKey, labelKey]) => (
+                      <Field key={formKey} label={t(`larkSources.fieldMap.${labelKey}`)}>
+                        <FieldMapInput
+                          value={form[formKey]}
+                          names={fieldNames}
+                          onChange={(value) => setForm({ ...form, [formKey]: value })}
+                        />
+                      </Field>
+                    ))
+                  ) : isBonusPayItemTypeCode(form.defaultPayItemTypeCode) ? (
+                    (
+                      [
+                        ['bonusKindField', 'bonusKind'],
+                        ['bonusPeriodField', 'bonusPeriod'],
+                        ['occurredOnField', 'occurredOn'],
+                        ['currencyField', 'currency'],
+                        ['reasonField', 'reason'],
+                        ['approvalStatusField', 'approvalStatus'],
+                        ['approvalInstanceIdField', 'approvalInstanceId'],
+                      ] as const
+                    ).map(([formKey, labelKey]) => (
+                      <Field key={formKey} label={t(`larkSources.fieldMap.${labelKey}`)}>
+                        <FieldMapInput
+                          value={form[formKey]}
+                          names={fieldNames}
+                          onChange={(value) => setForm({ ...form, [formKey]: value })}
+                        />
+                      </Field>
+                    ))
                   ) : (
                     (
                       [
@@ -1114,35 +1286,23 @@ export function LarkDataSourcesPage() {
                         ['approvalStatusField', 'approvalStatus'],
                         ['approvalInstanceIdField', 'approvalInstanceId'],
                       ] as const
-                    ).map(([formKey, labelKey]) => {
-                      const overtime =
-                        /^(OVERTIME|OVERTIME_HOUR|OVERTIME_DAY)$/.test(
-                          form.defaultPayItemTypeCode.trim().toUpperCase(),
-                        );
-                      const label =
-                        overtime && labelKey === 'occurredOn'
-                          ? t('larkSources.fieldMap.overtimeStartedAt')
-                          : overtime && labelKey === 'hours'
-                            ? t('larkSources.fieldMap.overtimeHours')
-                            : t(`larkSources.fieldMap.${labelKey}`);
-                      return (
-                        <Field key={formKey} label={label}>
-                          <FieldMapInput
-                            value={form[formKey]}
-                            names={fieldNames}
-                            onChange={(value) => setForm({ ...form, [formKey]: value })}
-                          />
-                        </Field>
-                      );
-                    })
+                    ).map(([formKey, labelKey]) => (
+                      <Field key={formKey} label={t(`larkSources.fieldMap.${labelKey}`)}>
+                        <FieldMapInput
+                          value={form[formKey]}
+                          names={fieldNames}
+                          onChange={(value) => setForm({ ...form, [formKey]: value })}
+                        />
+                      </Field>
+                    ))
                   )}
                 </div>
                 {form.defaultPayItemTypeCode.trim().toUpperCase() === 'BASE_SALARY' ? (
                   <p className={cn('text-xs', textSubtle)}>{t('larkSources.baseSalaryMapHint')}</p>
-                ) : /^(OVERTIME|OVERTIME_HOUR|OVERTIME_DAY)$/.test(
-                    form.defaultPayItemTypeCode.trim().toUpperCase(),
-                  ) ? (
+                ) : isOvertimePayItemTypeCode(form.defaultPayItemTypeCode) ? (
                   <p className={cn('text-xs', textSubtle)}>{t('larkSources.overtimeMapHint')}</p>
+                ) : isBonusPayItemTypeCode(form.defaultPayItemTypeCode) ? (
+                  <p className={cn('text-xs', textSubtle)}>{t('larkSources.bonusMapHint')}</p>
                 ) : null}
               </div>
             ) : form.purpose === 'EMPLOYEE' ? (
@@ -1166,6 +1326,7 @@ export function LarkDataSourcesPage() {
                       ['fullNameField', 'fullName'],
                       ['departmentCodeField', 'departmentCode'],
                       ['regionCodeField', 'regionCode'],
+                      ['workModeField', 'workMode'],
                       ['hiredAtField', 'hiredAt'],
                       ['terminatedAtField', 'terminatedAt'],
                       ['employmentStatusField', 'employmentStatus'],

@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import { useMemo } from 'react';
 import { CalendarCheck, ClipboardList, FileUp, ListChecks, ShieldCheck, Users } from 'lucide-react';
 import { PageContainer } from '@/components/layout/page-container';
 import { PageHeader } from '@/components/layout/page-header';
@@ -9,7 +10,7 @@ import { Button } from '@/components/ui/button';
 import { cardClass, textBody, textTitle } from '@/constants/theme';
 import { API_MODULES } from '@/constants/navigation';
 import { PERMISSION } from '@/constants/api-endpoints';
-import { previousPeriod } from '@/lib/period';
+import { formatPeriod, getLarkBaseSyncRangeReminder, previousPeriod } from '@/lib/period';
 import { fetchImports } from '@/services/import.service';
 import { fetchPendingApprovals } from '@/services/workflow.service';
 import { fetchComplaints } from '@/services/complaint.service';
@@ -38,10 +39,12 @@ function StatCard({
 }
 
 export function DashboardPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const has = useAuthStore((s) => s.hasPermission);
   const hasAny = useAuthStore((s) => s.hasAnyPermission);
   const roles = useAuthStore((s) => s.user?.roles ?? []);
+  const larkSyncReminder = useMemo(() => getLarkBaseSyncRangeReminder(), []);
+  const canLarkSources = has(PERMISSION.LARK_DATASOURCE_READ);
 
   const imports = useQuery({
     queryKey: ['dashboard-imports'],
@@ -84,9 +87,36 @@ export function DashboardPage() {
           {t('dashboard.adminHint')}
         </div>
       ) : null}
-      <div className="mb-6 grid gap-3 md:grid-cols-2">
+      <div className="mb-6 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         <div className={`${cardClass} p-4 text-sm ${textBody}`}>{t('dashboard.attendanceDeadline')}</div>
         <div className={`${cardClass} p-4 text-sm ${textBody}`}>{t('dashboard.payrollDeadline')}</div>
+        <div
+          className={`${cardClass} p-4 text-sm ${
+            larkSyncReminder.active
+              ? 'border border-[#fbbf24]/40 bg-[#fbbf24]/10 text-[#fde68a]'
+              : textBody
+          }`}
+        >
+          <p>
+            {larkSyncReminder.active
+              ? t('dashboard.larkBaseSyncReminderActive', {
+                  period: formatPeriod(larkSyncReminder.upcomingPeriod, i18n.language),
+                  start: larkSyncReminder.suggestedStart,
+                  end: larkSyncReminder.suggestedEnd,
+                })
+              : t('dashboard.larkBaseSyncReminder', {
+                  leadDays: larkSyncReminder.leadDays,
+                })}
+          </p>
+          {canLarkSources ? (
+            <Link
+              to="/lark-sources"
+              className="mt-2 inline-block text-xs font-medium text-[#4ade80] hover:underline"
+            >
+              {t('dashboard.larkBaseSyncReminderLink')}
+            </Link>
+          ) : null}
+        </div>
       </div>
       <div className="mb-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {has(PERMISSION.IMPORT_READ) ? (

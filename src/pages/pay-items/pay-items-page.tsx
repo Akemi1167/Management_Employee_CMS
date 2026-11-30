@@ -300,14 +300,22 @@ export function PayItemsPage() {
 
       {reconcile.data ? (
         <div className={`${cardClass} mb-4 grid gap-3 p-4 text-sm sm:grid-cols-3`}>
-          {Object.entries(reconcile.data.bySource).map(([key, bucket]) => (
-            <div key={key}>
-              <p className={`text-[11px] uppercase ${textSubtle}`}>{t(`payItemSource.${key}`, { defaultValue: key })}</p>
-              <p>
-                {bucket.count} · {moneyText(bucket.amount)}
-              </p>
-            </div>
-          ))}
+          {Object.entries(reconcile.data.bySource).map(([key, bucket]) => {
+            const hours = Number(bucket.hours ?? 0);
+            const money = Number(bucket.amount ?? 0);
+            const parts = [`${bucket.count}`];
+            if (hours > 0) parts.push(`${hours.toLocaleString('vi-VN')}h`);
+            if (money > 0) parts.push(moneyText(bucket.amount));
+            if (parts.length === 1) parts.push(moneyText('0'));
+            return (
+              <div key={key}>
+                <p className={`text-[11px] uppercase ${textSubtle}`}>
+                  {t(`payItemSource.${key}`, { defaultValue: key })}
+                </p>
+                <p>{parts.join(' · ')}</p>
+              </div>
+            );
+          })}
           <div>
             <p className={`text-[11px] uppercase ${textSubtle}`}>{t('payItems.duplicates')}</p>
             <p>{reconcile.data.duplicates.length}</p>
@@ -321,6 +329,7 @@ export function PayItemsPage() {
               </p>
             ) : null}
           </div>
+          <p className={`sm:col-span-3 text-[11px] ${textSubtle}`}>{t('payItems.reconcileHint')}</p>
         </div>
       ) : null}
 

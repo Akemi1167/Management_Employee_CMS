@@ -909,12 +909,18 @@ function EmployeeProfileCard({ employee }: { employee: Employee }) {
       hiredAt: hiredIso,
       employmentStatus,
       payrollProcess,
-      baseSalary: baseSalary.trim() ? baseSalary.trim() : null,
-      probationSalary: probationSalary.trim() ? probationSalary.trim() : null,
-      confirmedSalary: confirmedSalary.trim() ? confirmedSalary.trim() : null,
-      raiseMax: raiseMax.trim() ? raiseMax.trim() : null,
       reason: reason.trim(),
     };
+    const salary = {
+      baseSalary: baseSalary.trim(),
+      probationSalary: probationSalary.trim(),
+      confirmedSalary: confirmedSalary.trim(),
+      raiseMax: raiseMax.trim(),
+    };
+    if (salary.baseSalary) body.baseSalary = salary.baseSalary;
+    if (salary.probationSalary) body.probationSalary = salary.probationSalary;
+    if (salary.confirmedSalary) body.confirmedSalary = salary.confirmedSalary;
+    if (salary.raiseMax) body.raiseMax = salary.raiseMax;
     if (employmentStatus === 'TERMINATED') {
       if (terminatedIso) body.terminatedAt = terminatedIso;
     } else {

@@ -221,8 +221,10 @@ export function EmployeesListPage() {
     {
       key: 'actions',
       header: t('common.actions'),
+      sortable: false,
+      className: 'px-3',
       render: (row) => (
-        <div className="flex items-center gap-0.5" onClick={(e) => e.stopPropagation()}>
+        <div className="flex shrink-0 items-center gap-0.5" onClick={(e) => e.stopPropagation()}>
           {canUpdate ? (
             <IconActionLink
               to={`/employees/${row.id}#employee-profile`}

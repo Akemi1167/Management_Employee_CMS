@@ -189,11 +189,12 @@ export function DataTable<T extends object>({
         {data.length === 0 ? (
           <p className={cn('p-5 text-sm', textBody)}>{noDataMessage}</p>
         ) : (
-          <table className="w-full text-sm">
+          <table className="w-max min-w-full text-sm">
             <thead>
               <tr className="border-b border-[#2a3040] bg-[#1a1e28]/60">
                 {columns.map((col) => {
                   const sortable = isColumnSortable(col, data);
+                  const stickyActions = col.key === 'actions';
                   const serverActive = col.sortMode === 'server' && !sort && serverSort?.key === col.key;
                   const direction = sort?.key === col.key ? sort.direction : serverActive ? serverSort?.direction : null;
                   const ariaSort = !sortable ? undefined : direction === 'asc' ? 'ascending' : direction === 'desc' ? 'descending' : 'none';
@@ -207,7 +208,13 @@ export function DataTable<T extends object>({
                     <th
                       key={col.key}
                       aria-sort={ariaSort}
-                      className={cn('text-left', textColumnHeader, col.className)}
+                      className={cn(
+                        'text-left',
+                        textColumnHeader,
+                        stickyActions &&
+                          'sticky right-0 z-20 whitespace-nowrap border-l border-[#2a3040] bg-[#1a1e28] shadow-[-8px_0_12px_-8px_rgba(0,0,0,0.55)]',
+                        col.className,
+                      )}
                     >
                       {sortable ? (
                         <button
@@ -263,12 +270,20 @@ export function DataTable<T extends object>({
                   )}
                   onClick={() => onRowClick?.(row)}
                 >
-                  {columns.map((col) => (
+                  {columns.map((col) => {
+                    const stickyActions = col.key === 'actions';
+                    return (
                     <td
                       key={col.key}
                       className={cn(
                         'px-5 py-3 transition-colors duration-150',
                         interactive && 'group-hover:text-[#f4f5fa]',
+                        stickyActions &&
+                          'sticky right-0 z-10 whitespace-nowrap border-l border-[#2a3040] bg-[#161922] shadow-[-8px_0_12px_-8px_rgba(0,0,0,0.55)]',
+                        stickyActions &&
+                          interactive &&
+                          'group-hover:bg-[#15241c] group-active:bg-[#163022]',
+                        stickyActions && !interactive && 'group-hover:bg-[#1a1e28]',
                         col.className,
                       )}
                     >
@@ -276,7 +291,8 @@ export function DataTable<T extends object>({
                         ? col.render(row)
                         : String((row as Record<string, unknown>)[col.key] ?? '—')}
                     </td>
-                  ))}
+                    );
+                  })}
                 </tr>
               );
               })}

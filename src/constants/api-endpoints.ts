@@ -29,6 +29,7 @@ export const API_ENDPOINTS = {
   LARK_DATA_SOURCES: `${API_PREFIX}/lark/data-sources`,
   LARK_APP_SETTINGS: `${API_PREFIX}/lark/app-settings`,
   PAY_ITEMS: `${API_PREFIX}/pay-items`,
+  PAY_TAGS: `${API_PREFIX}/pay-tags`,
   PAYROLL_POLICIES: `${API_PREFIX}/payroll-policies`,
 } as const;
 
@@ -36,6 +37,8 @@ export const PERMISSION = {
   EMPLOYEE_READ: 'employee:read',
   EMPLOYEE_WRITE: 'employee:write',
   EMPLOYEE_UPDATE: 'employee:update',
+  EMPLOYEE_SALARY_READ: 'employee:salary:read',
+  EMPLOYEE_CONTACT_READ: 'employee:contact:read',
   IMPORT_CREATE: 'import:create',
   IMPORT_READ: 'import:read',
   IMPORT_VALIDATE: 'import:validate',
@@ -121,6 +124,8 @@ export const ALL_PERMISSIONS = [
   PERMISSION.EMPLOYEE_READ,
   PERMISSION.EMPLOYEE_WRITE,
   PERMISSION.EMPLOYEE_UPDATE,
+  PERMISSION.EMPLOYEE_SALARY_READ,
+  PERMISSION.EMPLOYEE_CONTACT_READ,
   PERMISSION.IMPORT_CREATE,
   PERMISSION.IMPORT_READ,
   PERMISSION.IMPORT_VALIDATE,

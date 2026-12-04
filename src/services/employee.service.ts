@@ -77,6 +77,14 @@ export function wipeAllEmployees(reason: string) {
   });
 }
 
+export function applyPendingSalarySync(id: string, reason: string) {
+  return apiPost<Employee>(`${API_ENDPOINTS.EMPLOYEES}/${id}/salary-sync/apply`, { reason });
+}
+
+export function dismissPendingSalarySync(id: string, reason: string) {
+  return apiPost<Employee>(`${API_ENDPOINTS.EMPLOYEES}/${id}/salary-sync/dismiss`, { reason });
+}
+
 export function updateEmployee(
   id: string,
   body: {

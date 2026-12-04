@@ -160,6 +160,18 @@ export interface Employee {
   probationSalary?: string | null;
   confirmedSalary?: string | null;
   raiseMax?: string | null;
+  pendingSalarySync?: {
+    baseSalary: string | null;
+    probationSalary: string | null;
+    confirmedSalary: string | null;
+    raiseMax: string | null;
+    detectedAt: string | null;
+  } | null;
+  payTagAssignments?: Array<{
+    tagId: string;
+    anchorOn: string;
+    assignedAt: string;
+  }>;
   larkSyncStatus: string | null;
   wallet: {
     addressMasked: string | null;
@@ -171,6 +183,43 @@ export interface Employee {
     hasImage: boolean;
   };
   portalAccount?: EmployeePortalAccount | null;
+}
+
+export type PayTagKind = 'TEMPORARY' | 'PERMANENT';
+export type PayTagCadence = 'MONTHLY' | 'EVERY_6_MONTHS' | 'INSTALLMENTS';
+
+export interface PayTagInstallment {
+  monthsAfterAnchor: number;
+  amount: string;
+}
+
+export interface PayTag {
+  id: string;
+  code: string;
+  name: string;
+  description: string;
+  amount: string | null;
+  currency: string;
+  kind: PayTagKind;
+  cadence: PayTagCadence;
+  installments?: PayTagInstallment[];
+  enabled: boolean;
+}
+
+export type PayTagBulkStatus =
+  | 'ASSIGNED'
+  | 'ALREADY_ASSIGNED'
+  | 'NOT_FOUND'
+  | 'TERMINATED'
+  | 'DUPLICATE_IN_LIST'
+  | 'MISSING_ANCHOR'
+  | 'INVALID_ANCHOR';
+
+export interface PayTagBulkResult {
+  dryRun: boolean;
+  total: number;
+  counts: Record<PayTagBulkStatus, number>;
+  rows: Array<{ employeeCode: string; anchorOn: string | null; status: PayTagBulkStatus }>;
 }
 
 export interface EmployeePortalAccount {

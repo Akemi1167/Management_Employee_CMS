@@ -1,0 +1,196 @@
+import { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
+import { toast } from 'sonner';
+import { StepUpDialog } from '@/components/shared/step-up-dialog';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Select } from '@/components/ui/select';
+import { PERMISSION } from '@/constants/api-endpoints';
+import { textSubtle } from '@/constants/theme';
+import { getApiErrorMessage, moneyText } from '@/lib/api-client';
+import { currentPeriod, formatDay } from '@/lib/period';
+import { computePayTagPayroll, nextPayTagPeriod } from '@/lib/pay-tag-schedule';
+import {
+  assignEmployeePayTag,
+  fetchPayTags,
+  installmentPayDate,
+  unassignEmployeePayTag,
+} from '@/services/pay-tag.service';
+import { useAuthStore } from '@/stores/auth-store';
+import type { Employee } from '@/types/api';
+
+export function EmployeePayTags({ employee }: { employee: Employee }) {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const canUpdate = useAuthStore((s) => s.hasPermission(PERMISSION.EMPLOYEE_UPDATE));
+  const tags = useQuery({ queryKey: ['pay-tags'], queryFn: fetchPayTags });
+  const [tagId, setTagId] = useState('');
+  const [anchorOn, setAnchorOn] = useState('');
+  const [stepUp, setStepUp] = useState<null | { action: string; retry: () => void }>(null);
+  const catalog = tags.data?.items ?? [];
+  const assigned = employee.payTagAssignments ?? [];
+  const capReached = computePayTagPayroll({
+    period: currentPeriod(),
+    assignments: assigned,
+    tags: catalog,
+    terminatedAt: employee.terminatedAt,
+    baseSalary: employee.baseSalary ? Number(employee.baseSalary) : null,
+    raiseMax: employee.raiseMax ? Number(employee.raiseMax) : null,
+  }).capReached;
+  const selected = catalog.find((item) => item.id === tagId);
+  const selectedInstallments =
+    selected?.cadence === 'INSTALLMENTS' && /^\d{4}-\d{2}-\d{2}$/.test(anchorOn)
+      ? (selected.installments ?? [])
+      : null;
+
+  const assign = useMutation({
+    mutationFn: () => assignEmployeePayTag(employee.id, tagId, anchorOn),
+    onSuccess: () => {
+      setTagId('');
+      setAnchorOn('');
+      toast.success(t('payTags.assigned'));
+      void queryClient.invalidateQueries({ queryKey: ['employee', employee.id] });
+    },
+    onError: (error) =>
+      runOrStepUp(error, () =>
+        setStepUp({ action: `employee:pay-tag:${employee.id}`, retry: () => assign.mutate() }),
+      ),
+  });
+
+  const unassign = useMutation({
+    mutationFn: (id: string) => unassignEmployeePayTag(employee.id, id),
+    onSuccess: () => {
+      toast.success(t('payTags.unassigned'));
+      void queryClient.invalidateQueries({ queryKey: ['employee', employee.id] });
+    },
+    onError: (error, id) =>
+      runOrStepUp(error, () =>
+        setStepUp({
+          action: `employee:pay-tag:${employee.id}`,
+          retry: () => unassign.mutate(id),
+        }),
+      ),
+  });
+
+  return (
+    <div className="mb-4 space-y-3 rounded-lg border border-[#2a3040] p-3">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold text-[#eef0f6]">{t('payTags.assignedTitle')}</h3>
+        <Link to="/pay-tags" className="text-xs text-[#4ade80] hover:underline">
+          {t('payTags.manage')}
+        </Link>
+      </div>
+      <p className={`text-xs ${textSubtle}`}>{t('payTags.assignedHint')}</p>
+      {assigned.length === 0 ? (
+        <p className={`text-sm ${textSubtle}`}>{t('payTags.none')}</p>
+      ) : (
+        <ul className="space-y-2">
+          {assigned.map((row) => {
+            const tag = catalog.find((item) => item.id === row.tagId);
+            return (
+              <li key={row.tagId} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                <span>
+                  {tag?.name ?? row.tagId}
+                  {tag?.description ? ` — ${tag.description}` : ''}
+                  {tag?.cadence === 'INSTALLMENTS' ? (
+                    <span className="mt-1 block text-xs text-[#9aa3b5]">
+                      {(tag.installments ?? []).map((step) => {
+                        const payOn = installmentPayDate(row.anchorOn, step.monthsAfterAnchor);
+                        return `${payOn ? formatDay(payOn) : step.monthsAfterAnchor} · ${moneyText(step.amount)}`;
+                      }).join(' · ')}
+                    </span>
+                  ) : tag ? (
+                    ` · ${moneyText(tag.amount)} · ${t(`payTags.kind_${tag.kind}`)} · ${t(`payTags.cadence_${tag.cadence}`)} · ${t('payTags.anchorOn')} ${row.anchorOn}`
+                  ) : (
+                    ` · ${t('payTags.anchorOn')} ${row.anchorOn}`
+                  )}
+                  {tag ? (
+                    <span className="mt-1 block text-xs text-[#9aa3b5]">
+                      {t('payTags.nextDue')}:{' '}
+                      {tag.kind === 'PERMANENT' && capReached
+                        ? t('payTags.capReached')
+                        : (nextPayTagPeriod(tag, row.anchorOn, currentPeriod()) ?? t('payTags.nextDueNone'))}
+                    </span>
+                  ) : null}
+                </span>
+                {canUpdate ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={unassign.isPending}
+                    onClick={() => unassign.mutate(row.tagId)}
+                  >
+                    {t('payTags.unassign')}
+                  </Button>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {canUpdate ? (
+        <form
+          className="grid gap-2 sm:grid-cols-[1fr_10rem_auto] sm:items-end"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!tagId || !/^\d{4}-\d{2}-\d{2}$/.test(anchorOn)) return;
+            assign.mutate();
+          }}
+        >
+          <div className="space-y-1">
+            <Label>{t('payTags.name')}</Label>
+            <Select value={tagId} onChange={(event) => setTagId(event.target.value)} placeholder={t('payTags.pick')}>
+              {catalog
+                .filter((tag) => tag.enabled && !assigned.some((row) => row.tagId === tag.id))
+                .map((tag) => (
+                  <option key={tag.id} value={tag.id}>
+                    {tag.name} · {moneyText(tag.amount)}
+                  </option>
+                ))}
+            </Select>
+          </div>
+          <div className="space-y-1">
+            <Label>{t('payTags.anchorOn')}</Label>
+            <Input type="date" value={anchorOn} onChange={(event) => setAnchorOn(event.target.value)} required />
+          </div>
+          <Button type="submit" size="sm" disabled={assign.isPending || !tagId || !anchorOn}>
+            {t('payTags.assign')}
+          </Button>
+        </form>
+      ) : null}
+      {canUpdate && selectedInstallments ? (
+        <p className={`text-xs ${textSubtle}`}>
+          {selectedInstallments
+            .map((step) => {
+              const payOn = installmentPayDate(anchorOn, step.monthsAfterAnchor);
+              return `${payOn ? formatDay(payOn) : ''} · ${moneyText(step.amount)}`;
+            })
+            .join(' · ')}
+        </p>
+      ) : null}
+      <StepUpDialog
+        open={Boolean(stepUp)}
+        action={stepUp?.action ?? ''}
+        onClose={() => setStepUp(null)}
+        onVerified={() => {
+          const retry = stepUp?.retry;
+          setStepUp(null);
+          retry?.();
+        }}
+      />
+    </div>
+  );
+}
+
+function runOrStepUp(error: unknown, onStepUp: () => void) {
+  const message = getApiErrorMessage(error);
+  if (/xac thuc lai|xác thực lại/i.test(message)) {
+    onStepUp();
+    return;
+  }
+  toast.error(message);
+}

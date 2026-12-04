@@ -60,6 +60,7 @@ export function EmployeesListPage() {
   const canUpdate = useAuthStore((s) => s.hasPermission(PERMISSION.EMPLOYEE_UPDATE));
   const canWallet = useAuthStore((s) => s.hasPermission(PERMISSION.WALLET_WRITE));
   const canWalletRead = useAuthStore((s) => s.hasPermission(PERMISSION.WALLET_READ));
+  const canContact = useAuthStore((s) => s.hasPermission(PERMISSION.EMPLOYEE_CONTACT_READ));
   const canPortal = useAuthStore((s) => s.hasPermission(PERMISSION.EMPLOYEE_WRITE));
   const canReadUsers = useAuthStore((s) => s.hasPermission(PERMISSION.USER_READ));
   const initialUnassigned = searchParams.get('unassigned') === '1';
@@ -152,7 +153,9 @@ export function EmployeesListPage() {
   const columns: Column<Employee>[] = [
     { key: 'employeeCode', header: t('employees.code') },
     { key: 'fullName', header: t('employees.name') },
-    { key: 'workEmail', header: t('employees.workEmail'), render: (row) => row.workEmail || '—' },
+    ...(canContact
+      ? [{ key: 'workEmail', header: t('employees.workEmail'), render: (row: Employee) => row.workEmail || '—' }]
+      : []),
     { key: 'departmentCode', header: t('employees.department') },
     {
       key: 'regionCode',
@@ -205,19 +208,23 @@ export function EmployeesListPage() {
     },
     { key: 'hiredAt', header: t('employees.hiredAt'), render: (row) => formatDay(row.hiredAt) },
     { key: 'terminatedAt', header: t('employees.terminatedAt'), render: (row) => formatDay(row.terminatedAt) },
-    {
-      key: 'wallet',
-      header: t('employees.walletColumn'),
-      sortValue: (row) => row.wallet?.addressMasked,
-      render: (row) => (
-        <span>
-          {row.wallet?.addressMasked || '—'}
-          {row.wallet?.hasImage ? (
-            <span className="ml-2 text-[10px] text-[#4ade80]">{t('employees.walletHasImage')}</span>
-          ) : null}
-        </span>
-      ),
-    },
+    ...(canWalletRead
+      ? [
+          {
+            key: 'wallet',
+            header: t('employees.walletColumn'),
+            sortValue: (row: Employee) => row.wallet?.addressMasked,
+            render: (row: Employee) => (
+              <span>
+                {row.wallet?.addressMasked || '—'}
+                {row.wallet?.hasImage ? (
+                  <span className="ml-2 text-[10px] text-[#4ade80]">{t('employees.walletHasImage')}</span>
+                ) : null}
+              </span>
+            ),
+          },
+        ]
+      : []),
     {
       key: 'actions',
       header: t('common.actions'),

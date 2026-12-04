@@ -24,6 +24,11 @@ export type ProvisionalPayrollInput = {
   workHoursPerDay?: number | null;
   /** Ngay chuan chia luong CB. Mac dinh so ngay lich cua ky. */
   standardWorkingDays?: number | null;
+  /** Tang luong vinh vien tu the, da cong don den ky nay. Tinh vao don gia OT. */
+  tagRaise?: number;
+  tagRaiseLines?: Array<{ name: string; amount: number; times: number }>;
+  /** Khoan tam thoi den han dung ky nay. */
+  tagAllowanceLines?: Array<{ name: string; amount: number }>;
 };
 
 export type ProvisionalPayrollLine = {
@@ -35,7 +40,9 @@ export type ProvisionalPayrollLine = {
     | 'commission'
     | 'penalty'
     | 'otherEarning'
-    | 'otherDeduction';
+    | 'otherDeduction'
+    | 'tagRaise'
+    | 'tagAllowance';
   amount: number;
   meta?: Record<string, number | string>;
 };
@@ -51,6 +58,8 @@ export type ProvisionalPayrollEstimate = {
   penalty: number;
   otherEarnings: number;
   otherDeductions: number;
+  tagRaise: number;
+  tagAllowance: number;
   gross: number;
   /** Don gia gio OT da dung de quy doi (0 neu khong quy doi). */
   overtimeHourlyRate: number;
@@ -193,12 +202,16 @@ export function estimateProvisionalPayroll(
   }
 
   const baseSalary = baseFromItems > 0 ? baseFromItems : profileBase;
+  const tagRaise = input.tagRaise ?? 0;
+  const tagAllowance = (input.tagAllowanceLines ?? []).reduce((sum, line) => sum + line.amount, 0);
+  // Tang luong vinh vien da nam trong luong, nen don gia OT tinh tren ca phan tang.
+  const rateBase = baseSalary + tagRaise;
   const hourlyRate =
-    baseSalary > 0 && standardWorkingDays > 0 && workHoursPerDay > 0
-      ? baseSalary / standardWorkingDays / workHoursPerDay
+    rateBase > 0 && standardWorkingDays > 0 && workHoursPerDay > 0
+      ? rateBase / standardWorkingDays / workHoursPerDay
       : 0;
   const dayRate =
-    baseSalary > 0 && standardWorkingDays > 0 ? baseSalary / standardWorkingDays : 0;
+    rateBase > 0 && standardWorkingDays > 0 ? rateBase / standardWorkingDays : 0;
 
   // Bieu OT Lark thuong khong co cot tien — quy doi so luong con thieu.
   if (overtimeHourPay === 0 && overtimeHourHours > 0 && hourlyRate > 0) {
@@ -214,6 +227,8 @@ export function estimateProvisionalPayroll(
   const overtimeDays = overtimeDayQty;
   const hasMoney =
     baseSalary > 0 ||
+    tagRaise !== 0 ||
+    tagAllowance !== 0 ||
     overtimeHourPay !== 0 ||
     overtimeDayPay !== 0 ||
     commission !== 0 ||
@@ -226,6 +241,8 @@ export function estimateProvisionalPayroll(
 
   const gross =
     baseSalary +
+    tagRaise +
+    tagAllowance +
     overtimeHourPay +
     overtimeDayPay +
     commission +
@@ -240,6 +257,22 @@ export function estimateProvisionalPayroll(
       labelKey: 'base',
       amount: baseSalary,
       meta: baseFromItems > 0 ? { source: 'item' } : { source: 'profile' },
+    });
+  }
+  for (const line of input.tagRaiseLines ?? []) {
+    lines.push({
+      code: 'TAG_RAISE',
+      labelKey: 'tagRaise',
+      amount: line.amount,
+      meta: { name: line.name, times: line.times },
+    });
+  }
+  for (const line of input.tagAllowanceLines ?? []) {
+    lines.push({
+      code: 'TAG_ALLOWANCE',
+      labelKey: 'tagAllowance',
+      amount: line.amount,
+      meta: { name: line.name },
     });
   }
   if (overtimeHourPay !== 0 || overtimeHourHours > 0) {
@@ -288,6 +321,8 @@ export function estimateProvisionalPayroll(
     penalty,
     otherEarnings,
     otherDeductions,
+    tagRaise,
+    tagAllowance,
     gross,
     overtimeHourlyRate: roundMoney(hourlyRate * 100) / 100,
     overtimeDayRate: roundMoney(dayRate),

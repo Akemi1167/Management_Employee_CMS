@@ -21,6 +21,7 @@ import { VaultDecryptDetailPage, VaultPage, VaultRecoveryDetailPage } from '@/pa
 import { AuditListPage } from '@/pages/audit/audit-list-page';
 import { PeriodOverviewPage } from '@/pages/reports/period-overview-page';
 import { PayItemTypesPage } from '@/pages/pay-items/pay-item-types-page';
+import { PayTagsPage } from '@/pages/pay-tags/pay-tags-page';
 import { PayItemsPage } from '@/pages/pay-items/pay-items-page';
 
 export function AppRoutes() {
@@ -50,6 +51,7 @@ export function AppRoutes() {
               <Route path="attendance" element={<AttendanceListPage />} />
               <Route path="penalties" element={<PenaltiesListPage />} />
               <Route path="payroll" element={<PayrollListPage />} />
+              <Route path="pay-tags" element={<PayTagsPage />} />
               <Route path="pay-items/types" element={<PayItemTypesPage />} />
               <Route path="pay-items" element={<PayItemsPage />} />
               <Route path="period-overview" element={<PeriodOverviewPage />} />

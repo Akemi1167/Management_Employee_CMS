@@ -54,6 +54,12 @@ export const NAVIGATION: NavGroup[] = [
         permission: PERMISSION.EMPLOYEE_READ,
       },
       {
+        labelKey: 'nav.payTags',
+        to: '/pay-tags',
+        icon: Coins,
+        permission: PERMISSION.EMPLOYEE_SALARY_READ,
+      },
+      {
         labelKey: 'employees.importTitle',
         to: '/employees/import',
         icon: FileUp,
@@ -198,6 +204,7 @@ export const PATH_PERMISSIONS: Array<{ match: string; permission?: string; permi
   { match: '/employees/wallets/import', permission: PERMISSION.WALLET_WRITE },
   { match: '/employees/import', permission: PERMISSION.EMPLOYEE_UPDATE },
   { match: '/employees/create', permission: PERMISSION.EMPLOYEE_WRITE },
+  { match: '/pay-tags', permission: PERMISSION.EMPLOYEE_SALARY_READ },
   { match: '/employees', permission: PERMISSION.EMPLOYEE_READ },
   { match: '/lark-sources', permission: PERMISSION.LARK_DATASOURCE_READ },
   { match: '/imports/create', permissions: [PERMISSION.IMPORT_CREATE, PERMISSION.IMPORT_READ] },
@@ -254,6 +261,14 @@ export const API_MODULES: ApiModuleCard[] = [
     to: '/employees',
     status: 'live',
     permission: PERMISSION.EMPLOYEE_READ,
+    rolesKey: 'dashboard.roles.employees',
+  },
+  {
+    id: 'payTags',
+    labelKey: 'nav.payTags',
+    to: '/pay-tags',
+    status: 'live',
+    permission: PERMISSION.EMPLOYEE_SALARY_READ,
     rolesKey: 'dashboard.roles.employees',
   },
   {

@@ -38,11 +38,15 @@ import {
   formatDay,
   toDateInput,
 } from '@/lib/period';
+import { computePayTagPayroll } from '@/lib/pay-tag-schedule';
 import { estimateProvisionalPayroll } from '@/lib/provisional-payroll';
+import { fetchPayTags } from '@/services/pay-tag.service';
 import { resolvePayrollPolicy } from '@/services/payroll-policy.service';
 import { hasAssignedWallet } from '@/lib/wallet-workflow';
 import {
+  applyPendingSalarySync,
   deleteEmployee,
+  dismissPendingSalarySync,
   fetchEmployee,
   fetchEmployeeLarkPayItems,
   fetchEmployeeWalletImage,
@@ -61,6 +65,7 @@ import {
 import { fetchAttendance, fetchPayroll, fetchPenalties } from '@/services/hr-records.service';
 import { fetchPayItemTypes } from '@/services/pay-item.service';
 import { fetchUsers } from '@/services/user.service';
+import { EmployeePayTags } from '@/pages/employees/employee-pay-tags';
 import { useAuthStore } from '@/stores/auth-store';
 import type {
   AttendanceRecord,
@@ -288,7 +293,7 @@ export function EmployeeDetailPage() {
                   <div className="flex flex-wrap gap-1 rounded-lg border border-[#2a3040] bg-[#12151c] p-1">
                     {(
                       [
-                        has(PERMISSION.EMPLOYEE_READ) || has(PERMISSION.PAYITEM_READ) ? 'lark' : null,
+                        has(PERMISSION.EMPLOYEE_SALARY_READ) ? 'lark' : null,
                         has(PERMISSION.EMPLOYEE_READ) || has(PERMISSION.PENALTY_READ) ? 'penalties' : null,
                         has(PERMISSION.ATTENDANCE_READ) ? 'attendance' : null,
                         has(PERMISSION.PAYROLL_READ) ? 'payroll' : null,
@@ -352,6 +357,7 @@ export function EmployeeDetailPage() {
 
 function EmployeeHeroSummary({ employee }: { employee: Employee }) {
   const { t } = useTranslation();
+  const canSalary = useAuthStore((s) => s.hasPermission(PERMISSION.EMPLOYEE_SALARY_READ));
   return (
     <div className={`${cardClass} p-4`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -374,10 +380,14 @@ function EmployeeHeroSummary({ employee }: { employee: Employee }) {
         />
         <Field label={t('employees.position')} value={employee.position || '—'} />
         <Field label={t('employees.hiredAt')} value={formatDay(employee.hiredAt)} />
-        <Field label={t('employees.baseSalary')} value={moneyText(employee.baseSalary)} />
-        <Field label={t('employees.probationSalary')} value={moneyText(employee.probationSalary)} />
-        <Field label={t('employees.confirmedSalary')} value={moneyText(employee.confirmedSalary)} />
-        <Field label={t('employees.raiseMax')} value={moneyText(employee.raiseMax)} />
+        {canSalary ? (
+          <>
+            <Field label={t('employees.baseSalary')} value={moneyText(employee.baseSalary)} />
+            <Field label={t('employees.probationSalary')} value={moneyText(employee.probationSalary)} />
+            <Field label={t('employees.confirmedSalary')} value={moneyText(employee.confirmedSalary)} />
+            <Field label={t('employees.raiseMax')} value={moneyText(employee.raiseMax)} />
+          </>
+        ) : null}
       </div>
     </div>
   );
@@ -407,6 +417,8 @@ function EmployeeOverviewPanel({
   period: string;
 }) {
   const { t } = useTranslation();
+  const canSalary = useAuthStore((s) => s.hasPermission(PERMISSION.EMPLOYEE_SALARY_READ));
+  const canContact = useAuthStore((s) => s.hasPermission(PERMISSION.EMPLOYEE_CONTACT_READ));
   const walletAssigned = hasAssignedWallet(employee.wallet);
   const payItemTypes = useQuery({
     queryKey: ['pay-item-types'],
@@ -420,12 +432,12 @@ function EmployeeOverviewPanel({
   const larkItems = useQuery({
     queryKey: ['employee-lark-pay-items', employeeId, 'all'],
     queryFn: () => fetchEmployeeLarkPayItems(employeeId),
-    enabled: Boolean(employeeId) && canRecords,
+    enabled: Boolean(employeeId) && canSalary,
   });
   const payrollPolicy = useQuery({
     queryKey: ['payroll-policy-resolve', employeeId],
     queryFn: () => resolvePayrollPolicy({ employeeId }),
-    enabled: Boolean(employeeId) && canRecords,
+    enabled: Boolean(employeeId) && canSalary,
     staleTime: 5 * 60_000,
   });
   /** Overview khong bat buoc chon ky — mac dinh thang hien tai de luon hien luong tam. */
@@ -440,6 +452,32 @@ function EmployeeOverviewPanel({
       ? otItem.rateDivisorDays
       : undefined;
   }, [payrollPolicy.data?.policy?.items]);
+  const payTags = useQuery({
+    queryKey: ['pay-tags'],
+    queryFn: fetchPayTags,
+    enabled: canSalary && (employee.payTagAssignments?.length ?? 0) > 0,
+  });
+  const payTagPayroll = useMemo(
+    () =>
+      computePayTagPayroll({
+        period: estimatePeriod,
+        assignments: employee.payTagAssignments ?? [],
+        tags: payTags.data?.items ?? [],
+        cutoffDay: payrollPolicy.data?.policy?.cutoffDay,
+        terminatedAt: employee.terminatedAt,
+        baseSalary: employee.baseSalary ? Number(employee.baseSalary) : null,
+        raiseMax: employee.raiseMax ? Number(employee.raiseMax) : null,
+      }),
+    [
+      estimatePeriod,
+      employee.payTagAssignments,
+      employee.terminatedAt,
+      employee.baseSalary,
+      employee.raiseMax,
+      payTags.data?.items,
+      payrollPolicy.data?.policy?.cutoffDay,
+    ],
+  );
   const provisional = useMemo(
     () =>
       estimateProvisionalPayroll({
@@ -448,8 +486,18 @@ function EmployeeOverviewPanel({
         items: allLark,
         workHoursPerDay,
         standardWorkingDays,
+        tagRaise: payTagPayroll.raiseTotal,
+        tagRaiseLines: payTagPayroll.raiseLines,
+        tagAllowanceLines: payTagPayroll.allowanceLines,
       }),
-    [estimatePeriod, employee.baseSalary, allLark, workHoursPerDay, standardWorkingDays],
+    [
+      estimatePeriod,
+      employee.baseSalary,
+      allLark,
+      workHoursPerDay,
+      standardWorkingDays,
+      payTagPayroll,
+    ],
   );
   /**
    * Luong co ban lay tu ho so ca nhan (employee.baseSalary) — khong cong tu dong Lark.
@@ -459,7 +507,7 @@ function EmployeeOverviewPanel({
     () => new Set(['BASE_SALARY', 'PROBATION_SALARY', 'CONFIRMATION', 'RAISE_6M']),
     [],
   );
-  const larkForTotals = useMemo(
+  const larkEligible = useMemo(
     () =>
       allLark.filter((item) => {
         if (item.duplicateOfId) return false;
@@ -469,6 +517,12 @@ function EmployeeOverviewPanel({
       }),
     [allLark, salaryProfileTypes],
   );
+  /** Chi hien khoan dung ky dang chon — tranh tron thuong/phat nhieu thang. */
+  const larkForTotals = useMemo(
+    () => larkEligible.filter((item) => item.period === estimatePeriod),
+    [larkEligible, estimatePeriod],
+  );
+  const larkOtherPeriodCount = larkEligible.length - larkForTotals.length;
   const larkMoneyTotal = useMemo(
     () =>
       larkForTotals.reduce((sum, item) => {
@@ -520,6 +574,7 @@ function EmployeeOverviewPanel({
   }, [larkForTotals]);
   return (
     <div className="space-y-4">
+      {canSalary ? (
       <div className={`${cardClass} border-[#4ade80]/25 p-4`}>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -600,13 +655,16 @@ function EmployeeOverviewPanel({
           <p className={`mt-3 text-sm ${textSubtle}`}>{t('employees.overviewProvisionalNeedBase')}</p>
         )}
       </div>
+      ) : null}
 
-      {canRecords ? (
+      {canSalary ? (
         <div className={`${cardClass} border-[#4ade80]/25 p-4`}>
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="text-sm font-semibold text-[#eef0f6]">{t('employees.overviewLarkTitle')}</h2>
-              <p className={`mt-1 text-xs ${textSubtle}`}>{t('employees.overviewLarkHint')}</p>
+              <p className={`mt-1 text-xs ${textSubtle}`}>
+                {t('employees.overviewLarkHint', { period: estimatePeriod })}
+              </p>
             </div>
             <Button type="button" size="sm" variant="outline" onClick={() => onOpenTab('records')}>
               <FileText className="h-4 w-4" />
@@ -618,7 +676,14 @@ function EmployeeOverviewPanel({
           ) : larkItems.isLoading ? (
             <p className={`mt-3 text-sm ${textSubtle}`}>{t('common.loading')}</p>
           ) : larkForTotals.length === 0 ? (
-            <p className={`mt-3 text-sm ${textSubtle}`}>{t('employees.larkPayItems.empty')}</p>
+            <p className={`mt-3 text-sm ${textSubtle}`}>
+              {larkOtherPeriodCount > 0
+                ? t('employees.overviewLarkEmptyPeriod', {
+                    period: estimatePeriod,
+                    count: larkOtherPeriodCount,
+                  })
+                : t('employees.larkPayItems.empty')}
+            </p>
           ) : (
             <div className="mt-3 space-y-3">
               <div className="flex flex-wrap items-end gap-6">
@@ -664,9 +729,7 @@ function EmployeeOverviewPanel({
                   <p className={`text-[11px] uppercase tracking-wide ${textSubtle}`}>
                     {t('common.period')}
                   </p>
-                  <p className="truncate text-sm text-[#eef0f6]">
-                    {[...new Set(larkForTotals.map((item) => item.period))].join(', ')}
-                  </p>
+                  <p className="truncate text-sm text-[#eef0f6]">{estimatePeriod}</p>
                 </div>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -717,12 +780,16 @@ function EmployeeOverviewPanel({
       <div className={`${cardClass} p-4`}>
         <h2 className="mb-3 text-sm font-semibold text-[#eef0f6]">{t('employees.tabs.overview')}</h2>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label={t('employees.workEmail')} value={employee.workEmail || '—'} />
+          {canContact ? (
+            <Field label={t('employees.workEmail')} value={employee.workEmail || '—'} />
+          ) : null}
           <Field label={t('employees.terminatedAt')} value={formatDay(employee.terminatedAt)} />
-          <Field
-            label={t('employees.wallet')}
-            value={employee.wallet.addressMasked || t('employees.walletMissing')}
-          />
+          {canWallet ? (
+            <Field
+              label={t('employees.wallet')}
+              value={employee.wallet.addressMasked || t('employees.walletMissing')}
+            />
+          ) : null}
           <Field
             label={t('employees.portalTitle')}
             value={
@@ -822,7 +889,10 @@ function EmployeeProfileCard({ employee }: { employee: Employee }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const canUpdate = useAuthStore((s) => s.hasPermission(PERMISSION.EMPLOYEE_UPDATE));
+  const canSalary = useAuthStore((s) => s.hasPermission(PERMISSION.EMPLOYEE_SALARY_READ));
+  const canContact = useAuthStore((s) => s.hasPermission(PERMISSION.EMPLOYEE_CONTACT_READ));
   const canReadUsers = useAuthStore((s) => s.hasPermission(PERMISSION.USER_READ));
+  const [salaryDecisionReason, setSalaryDecisionReason] = useState('');
   const managers = useQuery({
     queryKey: ['cms-users', 'region-managers'],
     queryFn: () => fetchUsers({ page: 1, pageSize: 200, status: 'ACTIVE' }),
@@ -903,7 +973,6 @@ function EmployeeProfileCard({ employee }: { employee: Employee }) {
   const payload = () => {
     const body: Parameters<typeof updateEmployee>[1] = {
       fullName: fullName.trim(),
-      workEmail: workEmail.trim() ? workEmail.trim() : null,
       departmentCode: departmentCode.trim(),
       position: position.trim() ? position.trim() : null,
       hiredAt: hiredIso,
@@ -911,16 +980,17 @@ function EmployeeProfileCard({ employee }: { employee: Employee }) {
       payrollProcess,
       reason: reason.trim(),
     };
+    if (canContact) body.workEmail = workEmail.trim() ? workEmail.trim() : null;
     const salary = {
       baseSalary: baseSalary.trim(),
       probationSalary: probationSalary.trim(),
       confirmedSalary: confirmedSalary.trim(),
       raiseMax: raiseMax.trim(),
     };
-    if (salary.baseSalary) body.baseSalary = salary.baseSalary;
-    if (salary.probationSalary) body.probationSalary = salary.probationSalary;
-    if (salary.confirmedSalary) body.confirmedSalary = salary.confirmedSalary;
-    if (salary.raiseMax) body.raiseMax = salary.raiseMax;
+    if (canSalary && salary.baseSalary) body.baseSalary = salary.baseSalary;
+    if (canSalary && salary.probationSalary) body.probationSalary = salary.probationSalary;
+    if (canSalary && salary.confirmedSalary) body.confirmedSalary = salary.confirmedSalary;
+    if (canSalary && salary.raiseMax) body.raiseMax = salary.raiseMax;
     if (employmentStatus === 'TERMINATED') {
       if (terminatedIso) body.terminatedAt = terminatedIso;
     } else {
@@ -933,6 +1003,26 @@ function EmployeeProfileCard({ employee }: { employee: Employee }) {
     }
     return body;
   };
+
+  const pendingSalary = canSalary ? employee.pendingSalarySync : null;
+  const decideSalary = useMutation({
+    mutationFn: (action: 'apply' | 'dismiss') =>
+      action === 'apply'
+        ? applyPendingSalarySync(employee.id, salaryDecisionReason.trim())
+        : dismissPendingSalarySync(employee.id, salaryDecisionReason.trim()),
+    onSuccess: () => {
+      setSalaryDecisionReason('');
+      toast.success(t('employees.salarySyncDecided'));
+      void queryClient.invalidateQueries({ queryKey: ['employee', employee.id] });
+    },
+    onError: (error, action) =>
+      runOrStepUp(error, () =>
+        setStepUp({
+          action: `employee:update:${employee.id}`,
+          retry: () => decideSalary.mutate(action),
+        }),
+      ),
+  });
 
   const save = useMutation({
     mutationFn: () => updateEmployee(employee.id, payload()),
@@ -995,6 +1085,59 @@ function EmployeeProfileCard({ employee }: { employee: Employee }) {
     <div id="employee-profile" className={`${cardClass} scroll-mt-4 p-5`}>
       <div id="delete-employee" className="sr-only" />
       <h2 className="mb-3 text-sm font-semibold text-[#eef0f6]">{t('employees.tabs.profile')}</h2>
+      {pendingSalary ? (
+        <div className="mb-4 space-y-2 rounded-lg border border-[#fbbf24]/40 bg-[#fbbf24]/10 p-3">
+          <p className="text-sm font-medium text-[#fbbf24]">{t('employees.salarySyncPendingTitle')}</p>
+          <p className={`text-xs ${textSubtle}`}>{t('employees.salarySyncPendingHint')}</p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {(
+              [
+                ['baseSalary', t('employees.baseSalary'), employee.baseSalary, pendingSalary.baseSalary],
+                ['probationSalary', t('employees.probationSalary'), employee.probationSalary, pendingSalary.probationSalary],
+                ['confirmedSalary', t('employees.confirmedSalary'), employee.confirmedSalary, pendingSalary.confirmedSalary],
+                ['raiseMax', t('employees.raiseMax'), employee.raiseMax, pendingSalary.raiseMax],
+              ] as const
+            )
+              .filter(([, , , next]) => next)
+              .map(([key, label, current, next]) => (
+                <p key={key} className="text-sm text-[#eef0f6]">
+                  {label}: {moneyText(current)} → {moneyText(next)}
+                </p>
+              ))}
+          </div>
+          {canUpdate ? (
+            <div className="flex flex-wrap items-end gap-2">
+              <div className="min-w-[16rem] flex-1 space-y-1">
+                <Label>{t('common.reason')}</Label>
+                <Input
+                  value={salaryDecisionReason}
+                  onChange={(event) => setSalaryDecisionReason(event.target.value)}
+                />
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                disabled={decideSalary.isPending || salaryDecisionReason.trim().length < 10}
+                onClick={() => decideSalary.mutate('apply')}
+              >
+                {t('employees.salarySyncApply')}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={decideSalary.isPending || salaryDecisionReason.trim().length < 10}
+                onClick={() => decideSalary.mutate('dismiss')}
+              >
+                {t('employees.salarySyncKeep')}
+              </Button>
+            </div>
+          ) : (
+            <p className={`text-xs ${textSubtle}`}>{t('employees.salarySyncNeedUpdate')}</p>
+          )}
+        </div>
+      ) : null}
+      {canSalary ? <EmployeePayTags employee={employee} /> : null}
       {!canUpdate ? (
         <div className="mb-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <Field label={t('employees.code')} value={employee.employeeCode} />
@@ -1032,13 +1175,19 @@ function EmployeeProfileCard({ employee }: { employee: Employee }) {
               {savedRegion ? t('employees.sameRegion') : t('employees.unassignedRegion')}
             </Link>
           </div>
-          <Field label={t('employees.workEmail')} value={employee.workEmail || '—'} />
+          {canContact ? (
+            <Field label={t('employees.workEmail')} value={employee.workEmail || '—'} />
+          ) : null}
           <Field label={t('employees.hiredAt')} value={formatDay(employee.hiredAt)} />
           <Field label={t('employees.terminatedAt')} value={formatDay(employee.terminatedAt)} />
-          <Field label={t('employees.baseSalary')} value={moneyText(employee.baseSalary)} />
-          <Field label={t('employees.probationSalary')} value={moneyText(employee.probationSalary)} />
-          <Field label={t('employees.confirmedSalary')} value={moneyText(employee.confirmedSalary)} />
-          <Field label={t('employees.raiseMax')} value={moneyText(employee.raiseMax)} />
+          {canSalary ? (
+            <>
+              <Field label={t('employees.baseSalary')} value={moneyText(employee.baseSalary)} />
+              <Field label={t('employees.probationSalary')} value={moneyText(employee.probationSalary)} />
+              <Field label={t('employees.confirmedSalary')} value={moneyText(employee.confirmedSalary)} />
+              <Field label={t('employees.raiseMax')} value={moneyText(employee.raiseMax)} />
+            </>
+          ) : null}
         </div>
       ) : null}
       {canUpdate ? (
@@ -1060,10 +1209,12 @@ function EmployeeProfileCard({ employee }: { employee: Employee }) {
               <Label>{t('employees.name')}</Label>
               <Input value={fullName} onChange={(e) => setFullName(e.target.value)} />
             </div>
-            <div className="space-y-1.5">
-              <Label>{t('employees.workEmail')}</Label>
-              <Input type="email" value={workEmail} onChange={(e) => setWorkEmail(e.target.value)} />
-            </div>
+            {canContact ? (
+              <div className="space-y-1.5">
+                <Label>{t('employees.workEmail')}</Label>
+                <Input type="email" value={workEmail} onChange={(e) => setWorkEmail(e.target.value)} />
+              </div>
+            ) : null}
             <div className="space-y-1.5">
               <Label>{t('employees.department')}</Label>
               <Input value={departmentCode} onChange={(e) => setDepartmentCode(e.target.value)} />
@@ -1084,6 +1235,8 @@ function EmployeeProfileCard({ employee }: { employee: Employee }) {
               <Label>{t('employees.hiredAt')}</Label>
               <Input type="date" value={hiredAt} onChange={(e) => setHiredAt(e.target.value)} />
             </div>
+            {canSalary ? (
+            <>
             <div className="space-y-1.5 sm:col-span-2">
               <p className={`text-[10px] ${textSubtle}`}>{t('employees.salaryHint')}</p>
             </div>
@@ -1123,6 +1276,8 @@ function EmployeeProfileCard({ employee }: { employee: Employee }) {
                 onChange={(e) => setRaiseMax(e.target.value)}
               />
             </div>
+            </>
+            ) : null}
             <div className="space-y-1.5">
               <Label>{t('common.status')}</Label>
               <Select value={employmentStatus} onChange={(e) => setEmploymentStatus(e.target.value)}>

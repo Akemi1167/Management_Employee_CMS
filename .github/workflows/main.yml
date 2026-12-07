@@ -16,4 +16,4 @@ jobs:
       - name: Trigger Jenkins (main)
         if: github.ref == 'refs/heads/main'
         run: |
-          curl -fsSL "$JENKINS_HOST?token=Management_Employee_CMS"
+          curl -fsSL "$JENKINS_HOST?token=e07c2b8fbf6fe3ee32104e2c715779422243fae10104333d"

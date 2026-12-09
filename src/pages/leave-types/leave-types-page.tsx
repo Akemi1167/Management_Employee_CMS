@@ -130,7 +130,7 @@ export function LeaveTypesPage() {
         item.deductionPercent === 0 ? (
           <Badge variant="success">{t('leaveTypes.paidBadge')}</Badge>
         ) : (
-          <Badge variant={item.deductionPercent >= 100 ? 'danger' : 'warning'}>
+          <Badge variant={item.deductionPercent >= 100 ? 'destructive' : 'upcoming'}>
             -{item.deductionPercent}%
           </Badge>
         ),
@@ -139,7 +139,7 @@ export function LeaveTypesPage() {
       key: 'status',
       header: t('leaveTypes.status'),
       render: (item) => (
-        <Badge variant={item.enabled ? 'success' : 'neutral'}>
+        <Badge variant={item.enabled ? 'success' : 'finished'}>
           {item.enabled ? t('leaveTypes.active') : t('leaveTypes.disabled')}
         </Badge>
       ),
@@ -184,7 +184,7 @@ export function LeaveTypesPage() {
     <PageContainer>
       <PageHeader
         title={t('leaveTypes.title')}
-        subtitle={t('leaveTypes.subtitle')}
+        description={t('leaveTypes.subtitle')}
         actions={
           canWrite ? (
             <Button onClick={openCreate}>
@@ -198,10 +198,8 @@ export function LeaveTypesPage() {
       <DataTable
         columns={columns}
         data={rules}
-        rowKey={(item) => item.id}
         loading={isLoading}
-        emptyTitle={t('leaveTypes.emptyTitle')}
-        emptyDescription={t('leaveTypes.emptyDescription')}
+        emptyMessage={t('leaveTypes.emptyDescription')}
       />
 
       <Dialog
@@ -257,7 +255,7 @@ export function LeaveTypesPage() {
                     key={preset}
                     type="button"
                     size="sm"
-                    variant={Number(deductionPercent) === preset ? 'primary' : 'secondary'}
+                    variant={Number(deductionPercent) === preset ? 'default' : 'secondary'}
                     onClick={() => setDeductionPercent(String(preset))}
                   >
                     {preset === 0 ? t('leaveTypes.paidPreset') : `-${preset}%`}

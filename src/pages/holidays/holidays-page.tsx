@@ -187,7 +187,7 @@ export function HolidaysPage() {
       key: 'multiplier',
       header: t('holidays.multiplier'),
       render: (item) => (
-        <Badge variant="info">
+        <Badge variant="secondary">
           ×{item.overtimeMultiplier} ({Math.round(item.overtimeMultiplier * 100)}%)
         </Badge>
       ),
@@ -196,7 +196,7 @@ export function HolidaysPage() {
       key: 'status',
       header: t('holidays.status'),
       render: (item) => (
-        <Badge variant={item.enabled ? 'success' : 'neutral'}>
+        <Badge variant={item.enabled ? 'success' : 'finished'}>
           {item.enabled ? t('holidays.active') : t('holidays.disabled')}
         </Badge>
       ),
@@ -241,7 +241,7 @@ export function HolidaysPage() {
     <PageContainer>
       <PageHeader
         title={t('holidays.title')}
-        subtitle={t('holidays.subtitle')}
+        description={t('holidays.subtitle')}
         actions={
           canWrite ? (
             <Button onClick={openCreate}>
@@ -268,10 +268,8 @@ export function HolidaysPage() {
       <DataTable
         columns={columns}
         data={holidays}
-        rowKey={(item) => item.id}
         loading={isLoading}
-        emptyTitle={t('holidays.emptyTitle')}
-        emptyDescription={t('holidays.emptyDescription')}
+        emptyMessage={t('holidays.emptyDescription')}
       />
 
       <Dialog
@@ -368,7 +366,7 @@ export function HolidaysPage() {
                     key={preset}
                     type="button"
                     size="sm"
-                    variant={Number(multiplier) === preset ? 'primary' : 'secondary'}
+                    variant={Number(multiplier) === preset ? 'default' : 'secondary'}
                     onClick={() => setMultiplier(String(preset))}
                   >
                     ×{preset}

@@ -988,3 +988,21 @@ export interface AuditEvent {
   detail: Record<string, unknown> | null;
   payload: Record<string, unknown>;
 }
+
+export interface Holiday {
+  id: string;
+  date: string;
+  name: string;
+  overtimeMultiplier: number;
+  enabled: boolean;
+  note: string | null;
+}
+
+export interface LeaveTypeRule {
+  id: string;
+  keyword: string;
+  label: string;
+  deductionPercent: number;
+  enabled: boolean;
+  note: string | null;
+}

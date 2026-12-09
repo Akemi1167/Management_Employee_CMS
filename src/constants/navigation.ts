@@ -1,4 +1,5 @@
 import {
+  Calendar,
   CalendarCheck,
   ClipboardList,
   Coins,
@@ -58,6 +59,18 @@ export const NAVIGATION: NavGroup[] = [
         to: '/pay-tags',
         icon: Coins,
         permission: PERMISSION.EMPLOYEE_SALARY_READ,
+      },
+      {
+        labelKey: 'nav.holidays',
+        to: '/holidays',
+        icon: Calendar,
+        permission: PERMISSION.EMPLOYEE_READ,
+      },
+      {
+        labelKey: 'nav.leaveTypes',
+        to: '/leave-types',
+        icon: CalendarCheck,
+        permission: PERMISSION.EMPLOYEE_READ,
       },
       {
         labelKey: 'employees.importTitle',

@@ -22,6 +22,8 @@ import { AuditListPage } from '@/pages/audit/audit-list-page';
 import { PeriodOverviewPage } from '@/pages/reports/period-overview-page';
 import { PayItemTypesPage } from '@/pages/pay-items/pay-item-types-page';
 import { PayTagsPage } from '@/pages/pay-tags/pay-tags-page';
+import { HolidaysPage } from '@/pages/holidays/holidays-page';
+import { LeaveTypesPage } from '@/pages/leave-types/leave-types-page';
 import { PayItemsPage } from '@/pages/pay-items/pay-items-page';
 
 export function AppRoutes() {
@@ -52,6 +54,8 @@ export function AppRoutes() {
               <Route path="penalties" element={<PenaltiesListPage />} />
               <Route path="payroll" element={<PayrollListPage />} />
               <Route path="pay-tags" element={<PayTagsPage />} />
+              <Route path="holidays" element={<HolidaysPage />} />
+              <Route path="leave-types" element={<LeaveTypesPage />} />
               <Route path="pay-items/types" element={<PayItemTypesPage />} />
               <Route path="pay-items" element={<PayItemsPage />} />
               <Route path="period-overview" element={<PeriodOverviewPage />} />

@@ -40,6 +40,7 @@ import {
 } from '@/lib/period';
 import { computePayTagPayroll } from '@/lib/pay-tag-schedule';
 import { estimateProvisionalPayroll } from '@/lib/provisional-payroll';
+import { fetchHolidays } from '@/services/holiday.service';
 import { fetchPayTags } from '@/services/pay-tag.service';
 import { resolvePayrollPolicy } from '@/services/payroll-policy.service';
 import { hasAssignedWallet } from '@/lib/wallet-workflow';
@@ -478,6 +479,10 @@ function EmployeeOverviewPanel({
       payrollPolicy.data?.policy?.cutoffDay,
     ],
   );
+  const periodHolidays = useQuery({
+    queryKey: ['holidays', estimatePeriod],
+    queryFn: () => fetchHolidays({ period: estimatePeriod, enabledOnly: true }),
+  });
   const provisional = useMemo(
     () =>
       estimateProvisionalPayroll({
@@ -486,6 +491,7 @@ function EmployeeOverviewPanel({
         items: allLark,
         workHoursPerDay,
         standardWorkingDays,
+        holidays: periodHolidays.data ?? [],
         tagRaise: payTagPayroll.raiseTotal,
         tagRaiseLines: payTagPayroll.raiseLines,
         tagAllowanceLines: payTagPayroll.allowanceLines,
@@ -496,6 +502,7 @@ function EmployeeOverviewPanel({
       allLark,
       workHoursPerDay,
       standardWorkingDays,
+      periodHolidays.data,
       payTagPayroll,
     ],
   );
@@ -585,7 +592,7 @@ function EmployeeOverviewPanel({
               {t('employees.overviewProvisionalHint', { period: estimatePeriod })}
             </p>
           </div>
-          <FilterField label={t('common.period')} className="sm:max-w-[11rem]">
+          <FilterField label={t('common.period')} className="sm:min-w-[14rem] sm:max-w-[16rem]">
             <PeriodSelect
               value={estimatePeriod}
               onChange={(value) => {
@@ -627,10 +634,10 @@ function EmployeeOverviewPanel({
                 </div>
               ) : null}
             </div>
-            <div className="mt-3 space-y-1.5">
+            <div key={estimatePeriod} className="mt-3 space-y-1.5">
               {provisional.lines.map((line) => (
                 <div
-                  key={`${line.code}-${line.labelKey}`}
+                  key={line.key ?? `${line.code}-${line.labelKey}`}
                   className="flex items-center justify-between gap-3 text-sm"
                 >
                   <span className={textSubtle}>

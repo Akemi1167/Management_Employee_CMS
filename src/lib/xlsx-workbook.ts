@@ -128,22 +128,98 @@ function columnLetter(index: number) {
   return out;
 }
 
-function worksheetXml(rows: string[][]) {
-  const body = rows
+export type XlsxCell = {
+  v: string | number;
+  /** Style index (see STYLES). Defaults to 0. */
+  s?: number;
+  /** Numeric cell when true and v is finite number. */
+  n?: boolean;
+};
+
+export type XlsxRow = Array<string | XlsxCell>;
+
+export const XLSX_STYLE = {
+  DEFAULT: 0,
+  TITLE: 1,
+  SUBTITLE: 2,
+  HEADER: 3,
+  TEXT: 4,
+  TEXT_ZEBRA: 5,
+  MONEY: 6,
+  MONEY_ZEBRA: 7,
+  DECIMAL: 8,
+  DECIMAL_ZEBRA: 9,
+  CENTER: 10,
+  CENTER_ZEBRA: 11,
+  TOTAL_LABEL: 12,
+  TOTAL_MONEY: 13,
+  TOTAL_DECIMAL: 14,
+  WARN_CENTER: 15,
+} as const;
+
+export interface XlsxSheet {
+  name: string;
+  rows: XlsxRow[];
+  /** Column widths in Excel character units. */
+  colWidths?: number[];
+  /** Freeze top N rows (e.g. 4 freezes rows 1..4). */
+  freezeRows?: number;
+  /** 1-based row index for Excel AutoFilter (applies across all columns). */
+  autoFilterRow?: number;
+  /** Optional custom row heights: map of 1-based row number -> height in pt. */
+  rowHeights?: Record<number, number>;
+  /** Merge ranges, e.g. ["A1:P1", "A2:P2"]. */
+  merges?: string[];
+}
+
+function worksheetXml(sheet: XlsxSheet) {
+  const maxCols = sheet.rows.reduce((max, row) => Math.max(max, row.length), 0);
+  const colsXml = sheet.colWidths?.length
+    ? `<cols>${sheet.colWidths
+        .map((width, idx) => `<col min="${idx + 1}" max="${idx + 1}" width="${width}" customWidth="1"/>`)
+        .join('')}</cols>`
+    : '';
+
+  const sheetViewsXml =
+    sheet.freezeRows && sheet.freezeRows > 0
+      ? `<sheetViews><sheetView workbookViewId="0"><pane ySplit="${sheet.freezeRows}" topLeftCell="A${sheet.freezeRows + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>`
+      : '';
+
+  const body = sheet.rows
     .map((row, rowIndex) => {
       const r = rowIndex + 1;
+      const customHt = sheet.rowHeights?.[r];
+      const rowAttrs = customHt ? ` r="${r}" ht="${customHt}" customHeight="1"` : ` r="${r}"`;
       const cells = row
-        .map((value, colIndex) => {
+        .map((cell, colIndex) => {
           const ref = `${columnLetter(colIndex)}${r}`;
-          return `<c r="${ref}" t="inlineStr"><is><t>${xmlEscape(value)}</t></is></c>`;
+          if (typeof cell === 'string') {
+            return `<c r="${ref}" t="inlineStr"><is><t>${xmlEscape(cell)}</t></is></c>`;
+          }
+          const styleAttr = cell.s != null ? ` s="${cell.s}"` : '';
+          if (cell.n && typeof cell.v === 'number' && Number.isFinite(cell.v)) {
+            return `<c r="${ref}"${styleAttr}><v>${cell.v}</v></c>`;
+          }
+          return `<c r="${ref}"${styleAttr} t="inlineStr"><is><t>${xmlEscape(String(cell.v))}</t></is></c>`;
         })
         .join('');
-      return `<row r="${r}">${cells}</row>`;
+      return `<row${rowAttrs}>${cells}</row>`;
     })
     .join('');
 
+  const autoFilterXml =
+    sheet.autoFilterRow && maxCols > 0
+      ? `<autoFilter ref="A${sheet.autoFilterRow}:${columnLetter(maxCols - 1)}${Math.max(sheet.autoFilterRow, sheet.rows.length)}"/>`
+      : '';
+
+  const mergesXml = sheet.merges?.length
+    ? `<mergeCells count="${sheet.merges.length}">${sheet.merges
+        .map((ref) => `<mergeCell ref="${ref}"/>`)
+        .join('')}</mergeCells>`
+    : '';
+
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${body}</sheetData></worksheet>`;
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${sheetViewsXml}${colsXml}<sheetData>${body}</sheetData>${autoFilterXml}${mergesXml}</worksheet>`;
 }
 
 const CONTENT_TYPES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -162,16 +238,59 @@ const ROOT_RELS = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 
 const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-  <fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts>
-  <fills count="1"><fill><patternFill patternType="none"/></fill></fills>
-  <borders count="1"><border/></borders>
-  <cellXfs count="1"><xf fontId="0" fillId="0" borderId="0"/></cellXfs>
+  <numFmts count="2">
+    <numFmt numFmtId="164" formatCode="#,##0"/>
+    <numFmt numFmtId="165" formatCode="#,##0.##"/>
+  </numFmts>
+  <fonts count="5">
+    <font><sz val="11"/><name val="Calibri"/><color rgb="FF1F2937"/></font>
+    <font><b/><sz val="14"/><name val="Calibri"/><color rgb="FF1F4E78"/></font>
+    <font><i/><sz val="10"/><name val="Calibri"/><color rgb="FF595959"/></font>
+    <font><b/><sz val="11"/><name val="Calibri"/><color rgb="FFFFFFFF"/></font>
+    <font><b/><sz val="11"/><name val="Calibri"/><color rgb="FF1F4E78"/></font>
+  </fonts>
+  <fills count="6">
+    <fill><patternFill patternType="none"/></fill>
+    <fill><patternFill patternType="gray125"/></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FF1F4E78"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFF5F8FC"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFD9E1F2"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFFFF2CC"/><bgColor indexed="64"/></patternFill></fill>
+  </fills>
+  <borders count="3">
+    <border/>
+    <border>
+      <left style="thin"><color rgb="FFD9E1F2"/></left>
+      <right style="thin"><color rgb="FFD9E1F2"/></right>
+      <top style="thin"><color rgb="FFD9E1F2"/></top>
+      <bottom style="thin"><color rgb="FFD9E1F2"/></bottom>
+    </border>
+    <border>
+      <left style="thin"><color rgb="FFB4C6E7"/></left>
+      <right style="thin"><color rgb="FFB4C6E7"/></right>
+      <top style="medium"><color rgb="FF1F4E78"/></top>
+      <bottom style="medium"><color rgb="FF1F4E78"/></bottom>
+    </border>
+  </borders>
+  <cellXfs count="16">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
+    <xf numFmtId="0" fontId="1" fillId="0" borderId="0" applyFont="1" applyAlignment="1"><alignment vertical="center"/></xf>
+    <xf numFmtId="0" fontId="2" fillId="0" borderId="0" applyFont="1" applyAlignment="1"><alignment vertical="center"/></xf>
+    <xf numFmtId="0" fontId="3" fillId="2" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="3" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>
+    <xf numFmtId="164" fontId="0" fillId="0" borderId="1" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
+    <xf numFmtId="164" fontId="0" fillId="3" borderId="1" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
+    <xf numFmtId="165" fontId="0" fillId="0" borderId="1" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
+    <xf numFmtId="165" fontId="0" fillId="3" borderId="1" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="0" fillId="3" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="4" fillId="4" borderId="2" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center"/></xf>
+    <xf numFmtId="164" fontId="4" fillId="4" borderId="2" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
+    <xf numFmtId="165" fontId="4" fillId="4" borderId="2" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
+    <xf numFmtId="0" fontId="4" fillId="5" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+  </cellXfs>
 </styleSheet>`;
-
-export interface XlsxSheet {
-  name: string;
-  rows: string[][];
-}
 
 export function buildXlsx(sheets: XlsxSheet[]) {
   const sheetOverrides = sheets
@@ -218,7 +337,7 @@ export function buildXlsx(sheets: XlsxSheet[]) {
     { name: 'xl/styles.xml', data: encodeUtf8(STYLES) },
     ...sheets.map((sheet, index) => ({
       name: `xl/worksheets/sheet${index + 1}.xml`,
-      data: encodeUtf8(worksheetXml(sheet.rows)),
+      data: encodeUtf8(worksheetXml(sheet)),
     })),
   ];
 

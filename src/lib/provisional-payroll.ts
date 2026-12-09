@@ -10,9 +10,17 @@ export type ProvisionalPayItemInput = {
   status?: string | null;
   duplicateOfId?: string | null;
   period?: string | null;
+  occurredOn?: string | null;
   amount?: string | null;
   hours?: string | null;
   reason?: string | null;
+};
+
+export type ProvisionalHolidayInput = {
+  date: string;
+  name?: string;
+  overtimeMultiplier: number;
+  enabled?: boolean;
 };
 
 export type ProvisionalPayrollInput = {
@@ -24,14 +32,18 @@ export type ProvisionalPayrollInput = {
   workHoursPerDay?: number | null;
   /** Ngay chuan chia luong CB. Mac dinh so ngay lich cua ky. */
   standardWorkingDays?: number | null;
+  /** Danh sach ngay nghi le & he so nhan OT (vd. 3 = 300%). */
+  holidays?: ProvisionalHolidayInput[];
   /** Tang luong vinh vien tu the, da cong don den ky nay. Tinh vao don gia OT. */
   tagRaise?: number;
-  tagRaiseLines?: Array<{ name: string; amount: number; times: number }>;
+  tagRaiseLines?: Array<{ tagId: string; name: string; amount: number; times: number }>;
   /** Khoan tam thoi den han dung ky nay. */
-  tagAllowanceLines?: Array<{ name: string; amount: number }>;
+  tagAllowanceLines?: Array<{ tagId: string; name: string; amount: number }>;
 };
 
 export type ProvisionalPayrollLine = {
+  /** Khóa duy nhất cho từng dòng (tránh trùng key React khi có nhiều thẻ cùng loại). */
+  key?: string;
   code: string;
   labelKey:
     | 'base'
@@ -153,12 +165,24 @@ export function estimateProvisionalPayroll(
       ? input.standardWorkingDays
       : calendarDaysInPeriod(input.period);
 
+  const holidayMultipliers = new Map<string, number>();
+  for (const h of input.holidays ?? []) {
+    if (h.enabled === false) continue;
+    const key = String(h.date || '').slice(0, 10);
+    if (key && Number.isFinite(h.overtimeMultiplier) && h.overtimeMultiplier >= 1) {
+      holidayMultipliers.set(key, h.overtimeMultiplier);
+    }
+  }
+
   let baseFromItems = 0;
   let overtimeHourHours = 0;
+  let overtimeHourWeighted = 0;
   let overtimeDayQty = 0;
+  let overtimeDayWeighted = 0;
   let overtimeHourPay = 0;
   let overtimeDayPay = 0;
   let overtimeEstimated = false;
+  let unpaidLeaveWeightedDays = 0;
   let commission = 0;
   let penalty = 0;
   let otherEarnings = 0;
@@ -172,6 +196,8 @@ export function estimateProvisionalPayroll(
 
     const amount = toNumber(item.amount);
     const hours = toNumber(item.hours);
+    const dayKey = item.occurredOn ? String(item.occurredOn).slice(0, 10) : '';
+    const otMultiplier = dayKey ? (holidayMultipliers.get(dayKey) ?? 1) : 1;
 
     if (code === 'BASE_SALARY') {
       baseFromItems += amount;
@@ -179,14 +205,34 @@ export function estimateProvisionalPayroll(
     }
 
     if (isOvertimeHour(code)) {
-      if (hours > 0) overtimeHourHours += hours;
+      if (hours > 0) {
+        overtimeHourHours += hours;
+        overtimeHourWeighted += hours * otMultiplier;
+      }
       if (amount !== 0) overtimeHourPay += amount;
       continue;
     }
     if (isOvertimeDay(code)) {
       const days = overtimeDayQuantityFromItem(item, hours);
-      if (days > 0) overtimeDayQty += days;
+      if (days > 0) {
+        overtimeDayQty += days;
+        overtimeDayWeighted += days * otMultiplier;
+      }
       if (amount !== 0) overtimeDayPay += amount;
+      continue;
+    }
+    if (code === 'LEAVE_PAID') {
+      continue;
+    }
+    if (code === 'LEAVE_UNPAID') {
+      if (amount !== 0) {
+        otherDeductions += Math.abs(amount);
+      } else if (hours > 0) {
+        const pctMatch = item.reason?.match(/\[(\d+(?:\.\d+)?)%\]/);
+        const pct = pctMatch ? Number(pctMatch[1]) : 100;
+        const factor = Number.isFinite(pct) && pct > 0 ? pct / 100 : 1;
+        unpaidLeaveWeightedDays += hours * factor;
+      }
       continue;
     }
     if (isCommission(code)) {
@@ -213,14 +259,17 @@ export function estimateProvisionalPayroll(
   const dayRate =
     rateBase > 0 && standardWorkingDays > 0 ? rateBase / standardWorkingDays : 0;
 
-  // Bieu OT Lark thuong khong co cot tien — quy doi so luong con thieu.
-  if (overtimeHourPay === 0 && overtimeHourHours > 0 && hourlyRate > 0) {
-    overtimeHourPay = roundMoney(overtimeHourHours * hourlyRate);
+  // Bieu OT Lark thuong khong co cot tien — quy doi so luong con thieu (co nhan he so ngay le).
+  if (overtimeHourPay === 0 && overtimeHourWeighted > 0 && hourlyRate > 0) {
+    overtimeHourPay = roundMoney(overtimeHourWeighted * hourlyRate);
     overtimeEstimated = true;
   }
-  if (overtimeDayPay === 0 && overtimeDayQty > 0 && dayRate > 0) {
-    overtimeDayPay = roundMoney(overtimeDayQty * dayRate);
+  if (overtimeDayPay === 0 && overtimeDayWeighted > 0 && dayRate > 0) {
+    overtimeDayPay = roundMoney(overtimeDayWeighted * dayRate);
     overtimeEstimated = true;
+  }
+  if (unpaidLeaveWeightedDays > 0 && dayRate > 0) {
+    otherDeductions += roundMoney(unpaidLeaveWeightedDays * dayRate);
   }
 
   const overtimeHours = overtimeHourHours;
@@ -261,6 +310,7 @@ export function estimateProvisionalPayroll(
   }
   for (const line of input.tagRaiseLines ?? []) {
     lines.push({
+      key: `TAG_RAISE:${line.tagId}`,
       code: 'TAG_RAISE',
       labelKey: 'tagRaise',
       amount: line.amount,
@@ -269,6 +319,7 @@ export function estimateProvisionalPayroll(
   }
   for (const line of input.tagAllowanceLines ?? []) {
     lines.push({
+      key: `TAG_ALLOWANCE:${line.tagId}`,
       code: 'TAG_ALLOWANCE',
       labelKey: 'tagAllowance',
       amount: line.amount,

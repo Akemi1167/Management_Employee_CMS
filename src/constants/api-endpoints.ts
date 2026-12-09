@@ -30,6 +30,8 @@ export const API_ENDPOINTS = {
   LARK_APP_SETTINGS: `${API_PREFIX}/lark/app-settings`,
   PAY_ITEMS: `${API_PREFIX}/pay-items`,
   PAY_TAGS: `${API_PREFIX}/pay-tags`,
+  HOLIDAYS: `${API_PREFIX}/holidays`,
+  LEAVE_TYPES: `${API_PREFIX}/leave-types`,
   PAYROLL_POLICIES: `${API_PREFIX}/payroll-policies`,
 } as const;
 

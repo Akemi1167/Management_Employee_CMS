@@ -20,6 +20,7 @@ import { PERMISSION } from '@/constants/api-endpoints';
 import { cardClass, textSubtle } from '@/constants/theme';
 import { getApiErrorMessage, moneyText } from '@/lib/api-client';
 import { downloadPayItemTemplate } from '@/lib/excel-templates';
+import { exportPayItemsReconcileXlsx, type PayItemExportScope } from '@/lib/pay-item-export';
 import { currentPeriod, formatDay } from '@/lib/period';
 import {
   approvePayItem,
@@ -48,10 +49,13 @@ export function PayItemsPage() {
   const [period, setPeriod] = useState(searchParams.get('period') || currentPeriod());
   const [status, setStatus] = useState('');
   const [source, setSource] = useState(searchParams.get('source') ?? '');
+  const [typeCode, setTypeCode] = useState(searchParams.get('type') ?? '');
   const [employeeCode, setEmployeeCode] = useState(searchParams.get('employeeCode') ?? '');
   const [page, setPage] = useState(1);
   const [createOpen, setCreateOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportScope, setExportScope] = useState<PayItemExportScope>('all');
   const [decision, setDecision] = useState<{ id: string; kind: 'approve' | 'reject' } | null>(null);
   const [decisionReason, setDecisionReason] = useState('');
   const [form, setForm] = useState({
@@ -65,12 +69,13 @@ export function PayItemsPage() {
   const [file, setFile] = useState<File | null>(null);
 
   const list = useQuery({
-    queryKey: ['pay-items', period, status, source, employeeCode, page],
+    queryKey: ['pay-items', period, status, source, typeCode, employeeCode, page],
     queryFn: () =>
       fetchPayItems({
         period: period || undefined,
         status: status || undefined,
         source: source || undefined,
+        payItemTypeCode: typeCode || undefined,
         employeeCode: employeeCode.trim() || undefined,
         page,
         pageSize: PAGE_SIZE,
@@ -81,6 +86,59 @@ export function PayItemsPage() {
     queryKey: ['pay-items-reconcile', period],
     queryFn: () => fetchPayItemReconcile(period),
     enabled: Boolean(period),
+  });
+
+  const exportReconcile = useMutation({
+    mutationFn: () =>
+      exportPayItemsReconcileXlsx({
+        scope: exportScope,
+        filters: {
+          period: period || undefined,
+          status: status || undefined,
+          source: source || undefined,
+          employeeCode: employeeCode.trim() || undefined,
+        },
+        types: types.data?.items ?? [],
+        labels: {
+          sheetSummary: t('payItems.export.sheetSummary'),
+          sheetPenalty: t('payItems.export.sheetPenalty'),
+          sheetOvertime: t('payItems.export.sheetOvertime'),
+          sheetBonus: t('payItems.export.sheetBonus'),
+          headers: [
+            t('payItems.code'),
+            t('common.period'),
+            t('payItems.occurredOn'),
+            t('employees.code'),
+            t('payItems.type'),
+            t('payItems.export.typeLabel'),
+            t('payItems.hours'),
+            t('payItems.amount'),
+            t('payItems.export.currency'),
+            t('common.status'),
+            t('payItems.source'),
+            t('payItems.larkSource'),
+            t('payItems.larkApproval'),
+            t('payItems.larkRecord'),
+            t('payItems.duplicate'),
+            t('common.reason'),
+          ],
+          summaryHeaders: [
+            t('payItems.export.group'),
+            t('payItems.export.rowCount'),
+            t('payItems.duplicates'),
+            t('payItems.hours'),
+            t('payItems.amount'),
+          ],
+          yes: t('common.yes'),
+          statusLabel: (value) => t(`payItemStatus.${value}`, { defaultValue: value }),
+          sourceLabel: (value) => t(`payItemSource.${value}`, { defaultValue: value }),
+        },
+      }),
+    onSuccess: ({ totalRows, filename }) => {
+      toast.success(t('payItems.export.done', { count: totalRows, filename }));
+      setExportOpen(false);
+    },
+    onError: (error) => toast.error(getApiErrorMessage(error)),
   });
 
   const invalidate = () => {
@@ -254,6 +312,10 @@ export function PayItemsPage() {
         description={t('payItems.description')}
         actions={
           <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => setExportOpen(true)}>
+              <Download className="h-4 w-4" />
+              {t('payItems.export.button')}
+            </Button>
             <Button variant="outline" asChild>
               <Link to="/pay-items/types">{t('nav.payItemTypes')}</Link>
             </Button>
@@ -293,6 +355,14 @@ export function PayItemsPage() {
           {SOURCES.map((item) => (
             <option key={item} value={item}>
               {t(`payItemSource.${item}`)}
+            </option>
+          ))}
+        </Select>
+        <Select value={typeCode} onChange={(event) => { setTypeCode(event.target.value); setPage(1); }}>
+          <option value="">{t('payItems.allTypes')}</option>
+          {(types.data?.items ?? []).map((item) => (
+            <option key={item.code} value={item.code}>
+              {item.label} ({item.code})
             </option>
           ))}
         </Select>
@@ -420,6 +490,46 @@ export function PayItemsPage() {
             <Download className="h-4 w-4" />
             {t('imports.downloadTemplate')}
           </Button>
+        </div>
+      </Dialog>
+
+      <Dialog
+        open={exportOpen}
+        onClose={() => setExportOpen(false)}
+        title={t('payItems.export.title')}
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setExportOpen(false)}>
+              {t('common.cancel')}
+            </Button>
+            <Button onClick={() => exportReconcile.mutate()} disabled={exportReconcile.isPending}>
+              <Download className="h-4 w-4" />
+              {exportReconcile.isPending ? t('common.loading') : t('payItems.export.download')}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <p className={`text-sm ${textSubtle}`}>{t('payItems.export.hint')}</p>
+          <Field label={t('payItems.export.scopeLabel')}>
+            <Select
+              value={exportScope}
+              onChange={(event) => setExportScope(event.target.value as PayItemExportScope)}
+            >
+              <option value="all">{t('payItems.export.scope_all')}</option>
+              <option value="penalty">{t('payItems.export.scope_penalty')}</option>
+              <option value="overtime">{t('payItems.export.scope_overtime')}</option>
+              <option value="bonus">{t('payItems.export.scope_bonus')}</option>
+            </Select>
+          </Field>
+          <p className={`text-xs ${textSubtle}`}>
+            {t('payItems.export.activeFilters', {
+              period: period || t('common.all'),
+              source: source ? t(`payItemSource.${source}`) : t('common.all'),
+              status: status ? t(`payItemStatus.${status}`) : t('common.all'),
+              employee: employeeCode.trim() || t('common.all'),
+            })}
+          </p>
         </div>
       </Dialog>
 

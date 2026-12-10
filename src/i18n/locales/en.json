@@ -332,6 +332,10 @@
     "kind_TEMPORARY": "Periodic, temporary",
     "kind_PERMANENT": "Permanent, into base salary",
     "cadence": "Cadence",
+    "settlement": "Calculation",
+    "settlement_STANDARD": "Pay the tag amount in full",
+    "settlement_MEAL": "Meal allowance by day",
+    "settlementHint": "Meal allowance uses a 30-day month, includes the anchor date, prepays the month, and claws back unused days after demotion. Other tags pay their amount in full, regardless of the name.",
     "cadence_MONTHLY": "Every month",
     "cadence_EVERY_6_MONTHS": "Every 6 months",
     "cadence_INSTALLMENTS": "Split installments, paid on the 15th",
@@ -352,7 +356,12 @@
     "assign": "Assign",
     "assigned": "Tag assigned",
     "unassign": "Remove",
-    "unassigned": "Tag removed"
+    "unassigned": "Tag removed",
+    "mealEnd": "Demotion date",
+    "mealEndSave": "Save",
+    "mealEndClear": "Clear demotion date",
+    "mealEnded": "Meal end date saved",
+    "mealHint": "Meal months are 30 days and include the promotion date. A promotion on the 1st pays all 30 days. A promotion on the 20th pays 11 days of that month plus 30 days of the next month on the following payday. Leaving or being demoted on the 20th after a full month was prepaid returns 10 days on the next payday."
   },
   "employees": {
     "title": "Employees",
@@ -507,7 +516,7 @@
     "overviewProvisionalNeedBase": "No profile base salary and no period items to sum yet.",
     "provisionalLine": {
       "tagRaise": "Tag raise: {{name}} ({{times}} times)",
-      "tagAllowance": "Tag: {{name}}",
+      "tagAllowance": "Tag: {{name}}{{note}}",
       "base": "Base salary",
       "overtimeHour": "Overtime by hour",
       "overtimeDay": "Overtime by day",

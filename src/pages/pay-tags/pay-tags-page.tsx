@@ -16,7 +16,7 @@ import { getApiErrorMessage, moneyText } from '@/lib/api-client';
 import { createPayTag, deletePayTag, fetchPayTags, updatePayTag, type PayTagInput } from '@/services/pay-tag.service';
 import { PayTagBulkDialog } from '@/pages/pay-tags/pay-tag-bulk-dialog';
 import { useAuthStore } from '@/stores/auth-store';
-import type { PayTag, PayTagCadence, PayTagKind } from '@/types/api';
+import type { PayTag, PayTagCadence, PayTagKind, PayTagSettlement } from '@/types/api';
 
 interface InstallmentDraft {
   monthsAfterAnchor: string;
@@ -29,6 +29,7 @@ interface TagForm {
   amount: string;
   kind: PayTagKind;
   cadence: PayTagCadence;
+  settlement: PayTagSettlement;
   installments: InstallmentDraft[];
 }
 
@@ -43,6 +44,7 @@ const EMPTY: TagForm = {
   amount: '',
   kind: 'TEMPORARY',
   cadence: 'MONTHLY',
+  settlement: 'STANDARD',
   installments: RELOCATION_SPLIT,
 };
 
@@ -58,6 +60,7 @@ function toPayload(form: TagForm): PayTagInput | null {
       amount: form.amount.trim(),
       kind: form.kind,
       cadence: form.cadence,
+      settlement: form.cadence === 'MONTHLY' ? form.settlement : 'STANDARD',
     };
   }
   const installments = form.installments.map((row) => ({
@@ -77,6 +80,7 @@ function toPayload(form: TagForm): PayTagInput | null {
     description: form.description.trim(),
     kind: 'TEMPORARY',
     cadence: 'INSTALLMENTS',
+    settlement: 'STANDARD',
     installments,
   };
 }
@@ -125,6 +129,11 @@ export function PayTagsPage() {
     { key: 'amount', header: t('payTags.amount'), render: (row) => moneyText(row.amount) },
     { key: 'kind', header: t('payTags.kind'), render: (row) => t(`payTags.kind_${row.kind}`) },
     {
+      key: 'settlement',
+      header: t('payTags.settlement'),
+      render: (row) => t(`payTags.settlement_${row.settlement === 'MEAL' ? 'MEAL' : 'STANDARD'}`),
+    },
+    {
       key: 'cadence',
       header: t('payTags.cadence'),
       render: (row) =>
@@ -162,6 +171,7 @@ export function PayTagsPage() {
                   amount: row.cadence === 'INSTALLMENTS' ? '' : (row.amount ?? ''),
                   kind: row.kind,
                   cadence: row.cadence,
+                  settlement: row.settlement === 'MEAL' ? 'MEAL' : 'STANDARD',
                   installments:
                     row.cadence === 'INSTALLMENTS'
                       ? (row.installments ?? []).map((step) => ({
@@ -301,6 +311,7 @@ export function PayTagsPage() {
                   ...form,
                   cadence,
                   kind: cadence === 'INSTALLMENTS' ? 'TEMPORARY' : form.kind,
+                  settlement: cadence === 'MONTHLY' ? form.settlement : 'STANDARD',
                 });
               }}
             >
@@ -309,6 +320,19 @@ export function PayTagsPage() {
               <option value="INSTALLMENTS">{t('payTags.cadence_INSTALLMENTS')}</option>
             </Select>
           </div>
+          {form.cadence === 'MONTHLY' ? (
+            <div className="space-y-1 sm:col-span-2">
+              <Label>{t('payTags.settlement')}</Label>
+              <Select
+                value={form.settlement}
+                onChange={(event) => setForm({ ...form, settlement: event.target.value as PayTagSettlement })}
+              >
+                <option value="STANDARD">{t('payTags.settlement_STANDARD')}</option>
+                <option value="MEAL">{t('payTags.settlement_MEAL')}</option>
+              </Select>
+              <p className={`text-xs ${textSubtle}`}>{t('payTags.settlementHint')}</p>
+            </div>
+          ) : null}
           <div className="flex items-end gap-2 sm:col-span-2">
             <Button type="submit" disabled={save.isPending}>
               {editingId ? t('common.save') : t('payTags.create')}

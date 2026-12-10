@@ -38,7 +38,7 @@ export type ProvisionalPayrollInput = {
   tagRaise?: number;
   tagRaiseLines?: Array<{ tagId: string; name: string; amount: number; times: number }>;
   /** Khoan tam thoi den han dung ky nay. */
-  tagAllowanceLines?: Array<{ tagId: string; name: string; amount: number }>;
+  tagAllowanceLines?: Array<{ tagId: string; name: string; amount: number; note?: string }>;
 };
 
 export type ProvisionalPayrollLine = {
@@ -323,7 +323,7 @@ export function estimateProvisionalPayroll(
       code: 'TAG_ALLOWANCE',
       labelKey: 'tagAllowance',
       amount: line.amount,
-      meta: { name: line.name },
+      meta: { name: line.name, note: line.note ? ` · ${line.note}` : '' },
     });
   }
   if (overtimeHourPay !== 0 || overtimeHourHours > 0) {

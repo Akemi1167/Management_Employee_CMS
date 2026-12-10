@@ -170,6 +170,8 @@ export interface Employee {
   payTagAssignments?: Array<{
     tagId: string;
     anchorOn: string;
+    /** Ngày xuống chức, chỉ dùng cho thẻ cơm. */
+    endedOn?: string | null;
     assignedAt: string;
   }>;
   larkSyncStatus: string | null;
@@ -187,6 +189,7 @@ export interface Employee {
 
 export type PayTagKind = 'TEMPORARY' | 'PERMANENT';
 export type PayTagCadence = 'MONTHLY' | 'EVERY_6_MONTHS' | 'INSTALLMENTS';
+export type PayTagSettlement = 'STANDARD' | 'MEAL';
 
 export interface PayTagInstallment {
   monthsAfterAnchor: number;
@@ -202,6 +205,7 @@ export interface PayTag {
   currency: string;
   kind: PayTagKind;
   cadence: PayTagCadence;
+  settlement?: PayTagSettlement;
   installments?: PayTagInstallment[];
   enabled: boolean;
 }

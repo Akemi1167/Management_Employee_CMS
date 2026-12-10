@@ -332,6 +332,10 @@
     "kind_TEMPORARY": "定期、临时",
     "kind_PERMANENT": "永久计入工资",
     "cadence": "周期",
+    "settlement": "计算方式",
+    "settlement_STANDARD": "按标签金额全额发放",
+    "settlement_MEAL": "按天计算餐补",
+    "settlementHint": "选择餐补后，该标签按 30 天计算，含锚定日，预发当月，降职后退回未用天数。其他标签按金额全额发放，与名称无关。",
     "cadence_MONTHLY": "每月",
     "cadence_EVERY_6_MONTHS": "每 6 个月",
     "cadence_INSTALLMENTS": "分期，15 日发放",
@@ -352,7 +356,12 @@
     "assign": "分配",
     "assigned": "已分配标签",
     "unassign": "移除",
-    "unassigned": "已移除标签"
+    "unassigned": "已移除标签",
+    "mealEnd": "降职日期",
+    "mealEndSave": "保存",
+    "mealEndClear": "清除降职日期",
+    "mealEnded": "已保存餐补结束日期",
+    "mealHint": "餐补按每月 30 天计算，含晋升当日。1 日晋升则该月发满 30 天。20 日晋升，次月工资发放该月 11 天并预发整月 30 天。已领整月后于 20 日离职或降职，下月扣回剩余 10 天。"
   },
   "employees": {
     "title": "员工档案",
@@ -507,7 +516,7 @@
     "overviewProvisionalNeedBase": "档案无基本工资且本期尚无单据可汇总。",
     "provisionalLine": {
       "tagRaise": "标签加薪：{{name}}（{{times}} 次）",
-      "tagAllowance": "标签：{{name}}",
+      "tagAllowance": "标签：{{name}}{{note}}",
       "base": "基本工资",
       "overtimeHour": "按小时加班",
       "overtimeDay": "按天加班",

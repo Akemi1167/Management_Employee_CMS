@@ -6,6 +6,7 @@ import type {
   PayTagCadence,
   PayTagInstallment,
   PayTagKind,
+  PayTagSettlement,
 } from '@/types/api';
 
 export interface PayTagInput {
@@ -14,6 +15,7 @@ export interface PayTagInput {
   amount?: string;
   kind: PayTagKind;
   cadence: PayTagCadence;
+  settlement?: PayTagSettlement;
   installments?: PayTagInstallment[];
 }
 
@@ -50,6 +52,11 @@ export function assignEmployeePayTag(employeeId: string, tagId: string, anchorOn
 
 export function unassignEmployeePayTag(employeeId: string, tagId: string) {
   return apiDelete(`${API_ENDPOINTS.EMPLOYEES}/${employeeId}/pay-tags/${tagId}`);
+}
+
+/** Ngày xuống chức của thẻ cơm. Chuỗi rỗng xóa mốc. */
+export function endEmployeePayTag(employeeId: string, tagId: string, endedOn: string) {
+  return apiPatch(`${API_ENDPOINTS.EMPLOYEES}/${employeeId}/pay-tags/${tagId}`, { endedOn });
 }
 
 export interface PayTagBulkBody {

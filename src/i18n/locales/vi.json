@@ -332,6 +332,10 @@
     "kind_TEMPORARY": "Cộng định kỳ, tạm thời",
     "kind_PERMANENT": "Cộng vĩnh viễn vào lương",
     "cadence": "Chu kỳ",
+    "settlement": "Cách tính",
+    "settlement_STANDARD": "Trả đủ số trên thẻ",
+    "settlement_MEAL": "Tiền cơm theo ngày",
+    "settlementHint": "Chọn Tiền cơm thì thẻ này tính 30 ngày, gồm ngày neo, ứng cả tháng và thu lại nếu xuống chức. Thẻ khác trả đúng số tiền, không phụ thuộc tên.",
     "cadence_MONTHLY": "Mỗi tháng",
     "cadence_EVERY_6_MONTHS": "Mỗi 6 tháng",
     "cadence_INSTALLMENTS": "Chia nhiều lần, trả ngày 15",
@@ -352,7 +356,12 @@
     "assign": "Gắn",
     "assigned": "Đã gắn thẻ",
     "unassign": "Gỡ",
-    "unassigned": "Đã gỡ thẻ"
+    "unassigned": "Đã gỡ thẻ",
+    "mealEnd": "Ngày xuống chức",
+    "mealEndSave": "Lưu",
+    "mealEndClear": "Bỏ ngày xuống chức",
+    "mealEnded": "Đã lưu ngày hết tiền cơm",
+    "mealHint": "Tháng cơm tính 30 ngày, tính luôn ngày lên chức. Lên chức ngày 1 thì tháng đó đủ 30 ngày. Lên chức ngày 20 thì tháng sau nhận 11 ngày tháng đó cộng ứng đủ 30 ngày tháng mới. Nghỉ hoặc xuống chức ngày 20 sau khi đã nhận đủ tháng thì tháng lương sau trả lại 10 ngày."
   },
   "employees": {
     "title": "Hồ sơ nhân viên",
@@ -507,7 +516,7 @@
     "overviewProvisionalNeedBase": "Chưa có lương CB trên hồ sơ và chưa có khoản kỳ này để tổng hợp.",
     "provisionalLine": {
       "tagRaise": "Tăng lương thẻ: {{name}} ({{times}} lần)",
-      "tagAllowance": "Thẻ: {{name}}",
+      "tagAllowance": "Thẻ: {{name}}{{note}}",
       "base": "Lương cơ bản",
       "overtimeHour": "Tăng ca theo giờ",
       "overtimeDay": "Tăng ca theo ngày",

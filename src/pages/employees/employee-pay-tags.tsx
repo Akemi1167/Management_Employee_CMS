@@ -12,9 +12,10 @@ import { PERMISSION } from '@/constants/api-endpoints';
 import { textSubtle } from '@/constants/theme';
 import { getApiErrorMessage, moneyText } from '@/lib/api-client';
 import { currentPeriod, formatDay } from '@/lib/period';
-import { computePayTagPayroll, nextPayTagPeriod } from '@/lib/pay-tag-schedule';
+import { computePayTagPayroll, isMealPayTag, nextPayTagPeriod } from '@/lib/pay-tag-schedule';
 import {
   assignEmployeePayTag,
+  endEmployeePayTag,
   fetchPayTags,
   installmentPayDate,
   unassignEmployeePayTag,
@@ -60,6 +61,22 @@ export function EmployeePayTags({ employee }: { employee: Employee }) {
       ),
   });
 
+  const endMeal = useMutation({
+    mutationFn: (input: { tagId: string; endedOn: string }) =>
+      endEmployeePayTag(employee.id, input.tagId, input.endedOn),
+    onSuccess: () => {
+      toast.success(t('payTags.mealEnded'));
+      void queryClient.invalidateQueries({ queryKey: ['employee', employee.id] });
+    },
+    onError: (error, input) =>
+      runOrStepUp(error, () =>
+        setStepUp({
+          action: `employee:pay-tag:${employee.id}`,
+          retry: () => endMeal.mutate(input),
+        }),
+      ),
+  });
+
   const unassign = useMutation({
     mutationFn: (id: string) => unassignEmployeePayTag(employee.id, id),
     onSuccess: () => {
@@ -91,7 +108,8 @@ export function EmployeePayTags({ employee }: { employee: Employee }) {
           {assigned.map((row) => {
             const tag = catalog.find((item) => item.id === row.tagId);
             return (
-              <li key={row.tagId} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+              <li key={row.tagId} className="space-y-2 text-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                 <span>
                   {tag?.name ?? row.tagId}
                   {tag?.description ? ` — ${tag.description}` : ''}
@@ -126,6 +144,46 @@ export function EmployeePayTags({ employee }: { employee: Employee }) {
                   >
                     {t('payTags.unassign')}
                   </Button>
+                ) : null}
+                </div>
+                {tag && isMealPayTag(tag) ? (
+                  <form
+                    className="flex flex-wrap items-end gap-2"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      const endedOn = String(new FormData(event.currentTarget).get('endedOn') ?? '');
+                      if (endedOn && !/^\d{4}-\d{2}-\d{2}$/.test(endedOn)) return;
+                      endMeal.mutate({ tagId: row.tagId, endedOn });
+                    }}
+                  >
+                    <div className="space-y-1">
+                      <Label>{t('payTags.mealEnd')}</Label>
+                      <Input
+                        name="endedOn"
+                        type="date"
+                        defaultValue={row.endedOn ?? ''}
+                        key={row.endedOn ?? 'open'}
+                        disabled={!canUpdate}
+                      />
+                    </div>
+                    {canUpdate ? (
+                      <Button type="submit" size="sm" variant="outline" disabled={endMeal.isPending}>
+                        {t('payTags.mealEndSave')}
+                      </Button>
+                    ) : null}
+                    {canUpdate && row.endedOn ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        disabled={endMeal.isPending}
+                        onClick={() => endMeal.mutate({ tagId: row.tagId, endedOn: '' })}
+                      >
+                        {t('payTags.mealEndClear')}
+                      </Button>
+                    ) : null}
+                    <p className={`basis-full text-xs ${textSubtle}`}>{t('payTags.mealHint')}</p>
+                  </form>
                 ) : null}
               </li>
             );

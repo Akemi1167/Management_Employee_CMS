@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -192,6 +192,8 @@ export function PublishingPage() {
   const [stepUp, setStepUp] = useState<{ action: string; retry: () => void } | null>(null);
   const [periodFilter, setPeriodFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [publishing, setPublishing] = useState(false);
+  const publishingRef = useRef(false);
 
   const { data, isLoading } = useQuery({
     queryKey: ['periods', periodFilter, statusFilter],
@@ -210,6 +212,12 @@ export function PublishingPage() {
   });
 
   const runSensitive = async (action: string, fn: () => Promise<unknown>, success: string) => {
+    if (publishingRef.current) {
+      return;
+    }
+
+    publishingRef.current = true;
+    setPublishing(true);
     try {
       await fn();
       toast.success(success);
@@ -222,6 +230,9 @@ export function PublishingPage() {
         return;
       }
       toast.error(message);
+    } finally {
+      publishingRef.current = false;
+      setPublishing(false);
     }
   };
 
@@ -278,7 +289,7 @@ export function PublishingPage() {
             />
           </div>
           <Button
-            disabled={!sessionId}
+            disabled={!sessionId || publishing}
             onClick={() =>
               void runSensitive(
                 `publish:${sessionId}`,

@@ -29,6 +29,7 @@ export function EmployeePayTags({ employee }: { employee: Employee }) {
   const canUpdate = useAuthStore((s) => s.hasPermission(PERMISSION.EMPLOYEE_UPDATE));
   const tags = useQuery({ queryKey: ['pay-tags'], queryFn: fetchPayTags });
   const [tagId, setTagId] = useState('');
+  const [rateKey, setRateKey] = useState('');
   const [anchorOn, setAnchorOn] = useState('');
   const [stepUp, setStepUp] = useState<null | { action: string; retry: () => void }>(null);
   const catalog = tags.data?.items ?? [];
@@ -42,15 +43,18 @@ export function EmployeePayTags({ employee }: { employee: Employee }) {
     raiseMax: employee.raiseMax ? Number(employee.raiseMax) : null,
   }).capReached;
   const selected = catalog.find((item) => item.id === tagId);
+  const rates = selected?.rates ?? [];
+  const needsRate = rates.length > 0;
   const selectedInstallments =
     selected?.cadence === 'INSTALLMENTS' && /^\d{4}-\d{2}-\d{2}$/.test(anchorOn)
       ? (selected.installments ?? [])
       : null;
 
   const assign = useMutation({
-    mutationFn: () => assignEmployeePayTag(employee.id, tagId, anchorOn),
+    mutationFn: () => assignEmployeePayTag(employee.id, tagId, anchorOn, needsRate ? rateKey : undefined),
     onSuccess: () => {
       setTagId('');
+      setRateKey('');
       setAnchorOn('');
       toast.success(t('payTags.assigned'));
       void queryClient.invalidateQueries({ queryKey: ['employee', employee.id] });
@@ -107,6 +111,8 @@ export function EmployeePayTags({ employee }: { employee: Employee }) {
         <ul className="space-y-2">
           {assigned.map((row) => {
             const tag = catalog.find((item) => item.id === row.tagId);
+            const rate = tag?.rates?.find((item) => item.key === row.rateKey);
+            const shownAmount = rate?.amount ?? tag?.amount;
             return (
               <li key={row.tagId} className="space-y-2 text-sm">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -116,12 +122,12 @@ export function EmployeePayTags({ employee }: { employee: Employee }) {
                   {tag?.cadence === 'INSTALLMENTS' ? (
                     <span className="mt-1 block text-xs text-[#9aa3b5]">
                       {(tag.installments ?? []).map((step) => {
-                        const payOn = installmentPayDate(row.anchorOn, step.monthsAfterAnchor);
+                        const payOn = installmentPayDate(row.anchorOn, step.monthsAfterAnchor, tag?.applyCutoff === true);
                         return `${payOn ? formatDay(payOn) : step.monthsAfterAnchor} · ${moneyText(step.amount)}`;
                       }).join(' · ')}
                     </span>
                   ) : tag ? (
-                    ` · ${moneyText(tag.amount)} · ${t(`payTags.kind_${tag.kind}`)} · ${t(`payTags.cadence_${tag.cadence}`)} · ${t('payTags.anchorOn')} ${row.anchorOn}`
+                    ` · ${rate ? `${rate.label} · ` : ''}${moneyText(shownAmount)} · ${t(`payTags.kind_${tag.kind}`)} · ${t(`payTags.cadence_${tag.cadence}`)} · ${t('payTags.anchorOn')} ${row.anchorOn}`
                   ) : (
                     ` · ${t('payTags.anchorOn')} ${row.anchorOn}`
                   )}
@@ -196,26 +202,51 @@ export function EmployeePayTags({ employee }: { employee: Employee }) {
           onSubmit={(event) => {
             event.preventDefault();
             if (!tagId || !/^\d{4}-\d{2}-\d{2}$/.test(anchorOn)) return;
+            if (needsRate && !rateKey) return;
             assign.mutate();
           }}
         >
-          <div className="space-y-1">
+          <div className="space-y-1 sm:col-span-full">
             <Label>{t('payTags.name')}</Label>
-            <Select value={tagId} onChange={(event) => setTagId(event.target.value)} placeholder={t('payTags.pick')}>
-              {catalog
-                .filter((tag) => tag.enabled && !assigned.some((row) => row.tagId === tag.id))
-                .map((tag) => (
-                  <option key={tag.id} value={tag.id}>
-                    {tag.name} · {moneyText(tag.amount)}
+            <Select
+              value={tagId}
+              onChange={(event) => {
+                setTagId(event.target.value);
+                setRateKey('');
+              }}
+              placeholder={t('payTags.pick')}
+            >
+              {tagGroups(catalog.filter((tag) => tag.enabled && !assigned.some((row) => row.tagId === tag.id))).map(
+                (group) => (
+                  <optgroup key={group.id} label={t(`payTags.group_${group.id}`)}>
+                    {group.tags.map((tag) => (
+                      <option key={tag.id} value={tag.id}>
+                        {tag.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                ),
+              )}
+            </Select>
+            {selected?.description ? <p className={`text-xs ${textSubtle}`}>{selected.description}</p> : null}
+          </div>
+          {needsRate ? (
+            <div className="space-y-1 sm:col-span-full">
+              <Label>{t('payTags.rate')}</Label>
+              <Select value={rateKey} onChange={(event) => setRateKey(event.target.value)} placeholder={t('payTags.ratePick')}>
+                {rates.map((rate) => (
+                  <option key={rate.key} value={rate.key}>
+                    {rate.label} · {moneyText(rate.amount)}
                   </option>
                 ))}
-            </Select>
-          </div>
+              </Select>
+            </div>
+          ) : null}
           <div className="space-y-1">
             <Label>{t('payTags.anchorOn')}</Label>
             <Input type="date" value={anchorOn} onChange={(event) => setAnchorOn(event.target.value)} required />
           </div>
-          <Button type="submit" size="sm" disabled={assign.isPending || !tagId || !anchorOn}>
+          <Button type="submit" size="sm" disabled={assign.isPending || !tagId || !anchorOn || (needsRate && !rateKey)}>
             {t('payTags.assign')}
           </Button>
         </form>
@@ -224,7 +255,7 @@ export function EmployeePayTags({ employee }: { employee: Employee }) {
         <p className={`text-xs ${textSubtle}`}>
           {selectedInstallments
             .map((step) => {
-              const payOn = installmentPayDate(anchorOn, step.monthsAfterAnchor);
+              const payOn = installmentPayDate(anchorOn, step.monthsAfterAnchor, selected?.applyCutoff === true);
               return `${payOn ? formatDay(payOn) : ''} · ${moneyText(step.amount)}`;
             })
             .join(' · ')}
@@ -242,6 +273,15 @@ export function EmployeePayTags({ employee }: { employee: Employee }) {
       />
     </div>
   );
+}
+
+const TAG_GROUPS = ['MEAL', 'SALARY', 'LEAVE', 'RELOCATION', 'BONUS', 'LIVING', 'OTHER'] as const;
+
+function tagGroups<T extends { group?: string }>(tags: T[]) {
+  return TAG_GROUPS.map((id) => ({
+    id,
+    tags: tags.filter((tag) => (tag.group && TAG_GROUPS.includes(tag.group as (typeof TAG_GROUPS)[number]) ? tag.group : 'OTHER') === id),
+  })).filter((group) => group.tags.length > 0);
 }
 
 function runOrStepUp(error: unknown, onStepUp: () => void) {

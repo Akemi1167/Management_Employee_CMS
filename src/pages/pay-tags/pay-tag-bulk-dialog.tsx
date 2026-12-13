@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
@@ -8,8 +8,9 @@ import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Select } from '@/components/ui/select';
 import { textSubtle } from '@/constants/theme';
-import { getApiErrorMessage } from '@/lib/api-client';
+import { getApiErrorMessage, moneyText } from '@/lib/api-client';
 import { isRealIsoDay, parseBulkList } from '@/lib/pay-tag-bulk';
 import { applyPayTagBulk, previewPayTagBulk } from '@/services/pay-tag.service';
 import type { PayTag, PayTagBulkResult, PayTagBulkStatus } from '@/types/api';
@@ -40,24 +41,37 @@ export function PayTagBulkDialog({ tag, onClose }: { tag: PayTag | null; onClose
   const fileRef = useRef<HTMLInputElement>(null);
   const [text, setText] = useState('');
   const [anchorOn, setAnchorOn] = useState('');
+  const [rateKey, setRateKey] = useState('');
   const [reason, setReason] = useState('');
   const [result, setResult] = useState<PayTagBulkResult | null>(null);
   const [checkedKey, setCheckedKey] = useState('');
   const [stepUp, setStepUp] = useState<null | { retry: () => void }>(null);
 
   const parsed = useMemo(() => parseBulkList(text), [text]);
-  const inputKey = `${anchorOn}\n${text}`;
+  const rates = tag?.rates ?? [];
+  const needsRate = rates.length > 0;
+  const inputKey = `${anchorOn}\n${rateKey}\n${text}`;
   const anchorValid = !anchorOn || isRealIsoDay(anchorOn);
   const missingAnchor =
     !anchorOn && parsed.rows.some((row) => !row.anchorOn) ? parsed.rows.filter((row) => !row.anchorOn).length : 0;
-  const canCheck = parsed.rows.length > 0 && parsed.rows.length <= 1000 && anchorValid && missingAnchor === 0;
+  const canCheck =
+    parsed.rows.length > 0 &&
+    parsed.rows.length <= 1000 &&
+    anchorValid &&
+    missingAnchor === 0 &&
+    (!needsRate || Boolean(rateKey));
   const checked = result?.dryRun === true && checkedKey === inputKey;
   const toAssign = checked ? (result?.counts.ASSIGNED ?? 0) : 0;
 
   const body = () => ({
     ...(anchorOn ? { anchorOn } : {}),
+    ...(rateKey ? { rateKey } : {}),
     rows: parsed.rows,
   });
+
+  useEffect(() => {
+    setRateKey('');
+  }, [tag?.id]);
 
   const preview = useMutation({
     mutationFn: () => previewPayTagBulk(tag!.id, body()),
@@ -138,6 +152,19 @@ export function PayTagBulkDialog({ tag, onClose }: { tag: PayTag | null; onClose
     >
       <div className="space-y-3">
         <p className={`text-xs ${textSubtle}`}>{t('payTags.bulk.hint')}</p>
+        {needsRate ? (
+          <div className="space-y-1">
+            <Label>{t('payTags.rate')}</Label>
+            <Select value={rateKey} onChange={(event) => setRateKey(event.target.value)} placeholder={t('payTags.ratePick')}>
+              {rates.map((rate) => (
+                <option key={rate.key} value={rate.key}>
+                  {rate.label} · {moneyText(rate.amount)}
+                </option>
+              ))}
+            </Select>
+            <p className={`text-xs ${textSubtle}`}>{t('payTags.rateBulkHint')}</p>
+          </div>
+        ) : null}
 
         <div className="space-y-1">
           <div className="flex items-center justify-between gap-2">

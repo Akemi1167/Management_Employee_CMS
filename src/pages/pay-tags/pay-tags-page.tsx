@@ -13,6 +13,13 @@ import { Select } from '@/components/ui/select';
 import { PERMISSION } from '@/constants/api-endpoints';
 import { cardClass, textSubtle } from '@/constants/theme';
 import { getApiErrorMessage, moneyText } from '@/lib/api-client';
+import {
+  computePayTagPayroll,
+  indexToPeriod,
+  payTagEvents,
+  periodToIndex,
+  type ScheduleTag,
+} from '@/lib/pay-tag-schedule';
 import { createPayTag, deletePayTag, fetchPayTags, updatePayTag, type PayTagInput } from '@/services/pay-tag.service';
 import { PayTagBulkDialog } from '@/pages/pay-tags/pay-tag-bulk-dialog';
 import { useAuthStore } from '@/stores/auth-store';
@@ -30,6 +37,9 @@ interface TagForm {
   kind: PayTagKind;
   cadence: PayTagCadence;
   settlement: PayTagSettlement;
+  applyCutoff: boolean;
+  startAfterMonths: string;
+  halfIfAfterCutoff: boolean;
   installments: InstallmentDraft[];
 }
 
@@ -45,6 +55,9 @@ const EMPTY: TagForm = {
   kind: 'TEMPORARY',
   cadence: 'MONTHLY',
   settlement: 'STANDARD',
+  applyCutoff: true,
+  startAfterMonths: '0',
+  halfIfAfterCutoff: false,
   installments: RELOCATION_SPLIT,
 };
 
@@ -52,8 +65,12 @@ const MONEY = /^\d{1,15}(\.\d{1,4})?$/;
 
 function toPayload(form: TagForm): PayTagInput | null {
   if (!form.name.trim()) return null;
+  const startAfterMonths = Number(form.startAfterMonths);
   if (form.cadence !== 'INSTALLMENTS') {
     if (!MONEY.test(form.amount.trim())) return null;
+    if (form.cadence === 'MONTHLY' && form.settlement !== 'MEAL') {
+      if (!Number.isInteger(startAfterMonths) || startAfterMonths < 0 || startAfterMonths > 120) return null;
+    }
     return {
       name: form.name.trim(),
       description: form.description.trim(),
@@ -61,6 +78,9 @@ function toPayload(form: TagForm): PayTagInput | null {
       kind: form.kind,
       cadence: form.cadence,
       settlement: form.cadence === 'MONTHLY' ? form.settlement : 'STANDARD',
+      applyCutoff: form.applyCutoff,
+      startAfterMonths: form.cadence === 'MONTHLY' && form.settlement !== 'MEAL' ? startAfterMonths : 0,
+      halfIfAfterCutoff: form.cadence === 'ONCE' && form.halfIfAfterCutoff,
     };
   }
   const installments = form.installments.map((row) => ({
@@ -70,7 +90,7 @@ function toPayload(form: TagForm): PayTagInput | null {
   if (
     installments.length === 0 ||
     installments.some(
-      (row) => !Number.isInteger(row.monthsAfterAnchor) || row.monthsAfterAnchor < 1 || !MONEY.test(row.amount),
+      (row) => !Number.isInteger(row.monthsAfterAnchor) || row.monthsAfterAnchor < 0 || !MONEY.test(row.amount),
     )
   ) {
     return null;
@@ -81,6 +101,9 @@ function toPayload(form: TagForm): PayTagInput | null {
     kind: 'TEMPORARY',
     cadence: 'INSTALLMENTS',
     settlement: 'STANDARD',
+    applyCutoff: form.applyCutoff,
+    startAfterMonths: 0,
+    halfIfAfterCutoff: false,
     installments,
   };
 }
@@ -172,6 +195,9 @@ export function PayTagsPage() {
                   kind: row.kind,
                   cadence: row.cadence,
                   settlement: row.settlement === 'MEAL' ? 'MEAL' : 'STANDARD',
+                  applyCutoff: row.applyCutoff ?? row.cadence !== 'INSTALLMENTS',
+                  startAfterMonths: String(row.startAfterMonths ?? 0),
+                  halfIfAfterCutoff: row.halfIfAfterCutoff === true,
                   installments:
                     row.cadence === 'INSTALLMENTS'
                       ? (row.installments ?? []).map((step) => ({
@@ -312,14 +338,48 @@ export function PayTagsPage() {
                   cadence,
                   kind: cadence === 'INSTALLMENTS' ? 'TEMPORARY' : form.kind,
                   settlement: cadence === 'MONTHLY' ? form.settlement : 'STANDARD',
+                  applyCutoff: cadence !== 'INSTALLMENTS',
+                  halfIfAfterCutoff: cadence === 'ONCE' ? form.halfIfAfterCutoff : false,
                 });
               }}
             >
               <option value="MONTHLY">{t('payTags.cadence_MONTHLY')}</option>
               <option value="EVERY_6_MONTHS">{t('payTags.cadence_EVERY_6_MONTHS')}</option>
               <option value="INSTALLMENTS">{t('payTags.cadence_INSTALLMENTS')}</option>
+              <option value="ONCE">{t('payTags.cadence_ONCE')}</option>
             </Select>
+            <p className={`text-xs ${textSubtle}`}>{t(`payTags.cadenceHint_${form.cadence}`)}</p>
           </div>
+          <label className="flex items-center gap-2 text-sm sm:col-span-2">
+            <input
+              type="checkbox"
+              checked={form.settlement === 'MEAL' ? true : form.applyCutoff}
+              disabled={form.settlement === 'MEAL'}
+              onChange={(event) => setForm({ ...form, applyCutoff: event.target.checked })}
+            />
+            {t('payTags.applyCutoff')}
+          </label>
+          {form.cadence === 'MONTHLY' && form.settlement !== 'MEAL' ? (
+            <div className="space-y-1">
+              <Label>{t('payTags.startAfterMonths')}</Label>
+              <Input
+                inputMode="numeric"
+                value={form.startAfterMonths}
+                onChange={(event) => setForm({ ...form, startAfterMonths: event.target.value })}
+              />
+              <p className={`text-xs ${textSubtle}`}>{t('payTags.startAfterMonthsHint')}</p>
+            </div>
+          ) : null}
+          {form.cadence === 'ONCE' ? (
+            <label className="flex items-center gap-2 text-sm sm:col-span-2">
+              <input
+                type="checkbox"
+                checked={form.halfIfAfterCutoff}
+                onChange={(event) => setForm({ ...form, halfIfAfterCutoff: event.target.checked })}
+              />
+              {t('payTags.halfIfAfterCutoff')}
+            </label>
+          ) : null}
           {form.cadence === 'MONTHLY' ? (
             <div className="space-y-1 sm:col-span-2">
               <Label>{t('payTags.settlement')}</Label>
@@ -333,6 +393,7 @@ export function PayTagsPage() {
               <p className={`text-xs ${textSubtle}`}>{t('payTags.settlementHint')}</p>
             </div>
           ) : null}
+          <TagExample form={form} />
           <div className="flex items-end gap-2 sm:col-span-2">
             <Button type="submit" disabled={save.isPending}>
               {editingId ? t('common.save') : t('payTags.create')}
@@ -366,6 +427,131 @@ export function PayTagsPage() {
         }}
       />
     </PageContainer>
+  );
+}
+
+function draftTag(form: TagForm): ScheduleTag | null {
+  const meal = form.cadence === 'MONTHLY' && form.settlement === 'MEAL';
+  const startAfterMonths = Number(form.startAfterMonths);
+  if (form.cadence === 'INSTALLMENTS') {
+    const installments = form.installments.map((row) => ({
+      monthsAfterAnchor: Number(row.monthsAfterAnchor),
+      amount: row.amount.trim(),
+    }));
+    if (
+      installments.length === 0 ||
+      installments.some(
+        (row) => !Number.isInteger(row.monthsAfterAnchor) || row.monthsAfterAnchor < 0 || !MONEY.test(row.amount),
+      )
+    ) {
+      return null;
+    }
+    const amount = installments.reduce((sum, row) => sum + Number(row.amount), 0);
+    return {
+      id: 'preview',
+      name: 'preview',
+      amount: String(amount),
+      kind: 'TEMPORARY',
+      cadence: 'INSTALLMENTS',
+      applyCutoff: form.applyCutoff,
+      enabled: true,
+      installments,
+    };
+  }
+  if (!MONEY.test(form.amount.trim())) return null;
+  if (
+    form.cadence === 'MONTHLY' &&
+    !meal &&
+    (!Number.isInteger(startAfterMonths) || startAfterMonths < 0 || startAfterMonths > 120)
+  ) {
+    return null;
+  }
+  return {
+    id: 'preview',
+    name: 'preview',
+    amount: form.amount.trim(),
+    kind: form.kind,
+    cadence: form.cadence,
+    settlement: meal ? 'MEAL' : 'STANDARD',
+    applyCutoff: meal ? true : form.applyCutoff,
+    startAfterMonths: meal ? 0 : startAfterMonths,
+    halfIfAfterCutoff: form.cadence === 'ONCE' && form.halfIfAfterCutoff,
+    enabled: true,
+  };
+}
+
+function dayLabel(iso: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!match) return iso;
+  return `${Number(match[3])}/${Number(match[2])}/${match[1]}`;
+}
+
+function periodLabel(period: string): string {
+  const match = /^(\d{4})-(\d{2})$/.exec(period);
+  if (!match) return period;
+  return `${match[2]}/${match[1]}`;
+}
+
+function TagExample({ form }: { form: TagForm }) {
+  const { t } = useTranslation();
+  const tag = draftTag(form);
+  const meal = form.cadence === 'MONTHLY' && form.settlement === 'MEAL';
+
+  let rows: Array<{ when: string; pay: string }> = [];
+  if (tag && meal) {
+    rows = ['2026-12-01', '2026-12-10', '2026-12-20'].map((anchorOn) => {
+      const bits = ['2026-12', '2027-01'].map((period) => {
+        const line = computePayTagPayroll({
+          period,
+          assignments: [{ tagId: tag.id, anchorOn }],
+          tags: [tag],
+        }).allowanceLines[0];
+        return line
+          ? `${periodLabel(period)} · ${moneyText(line.amount)}${line.note ? ` · ${line.note}` : ''}`
+          : `${periodLabel(period)} · ${t('payTags.exampleNone')}`;
+      });
+      return { when: dayLabel(anchorOn), pay: bits.join('  →  ') };
+    });
+  } else if (tag) {
+    const until = periodToIndex('2028-12') ?? 0;
+    const limit = tag.cadence === 'MONTHLY' ? 1 : tag.cadence === 'EVERY_6_MONTHS' ? 2 : 6;
+    rows = ['2026-06-10', '2026-06-16'].map((anchorOn) => {
+      const events = payTagEvents(tag, anchorOn, until).slice(0, limit);
+      const parts = events.map((event) => `${periodLabel(indexToPeriod(event.index))} · ${moneyText(event.amount)}`);
+      let tail = '';
+      if (tag.cadence === 'MONTHLY') tail = ` · ${t('payTags.exampleThenMonthly')}`;
+      if (tag.cadence === 'EVERY_6_MONTHS') tail = ` · ${t('payTags.exampleThenSix')}`;
+      if (tag.kind === 'PERMANENT' && events.length > 0) tail = `${tail} · ${t('payTags.exampleStays')}`;
+      return {
+        when: dayLabel(anchorOn),
+        pay: parts.length > 0 ? `${parts.join(', ')}${tail}` : t('payTags.exampleNone'),
+      };
+    });
+  }
+
+  return (
+    <div className="space-y-2 rounded-md border border-[#2a3040] p-3 sm:col-span-2">
+      <p className="text-xs font-medium text-[#eef0f6]">{t('payTags.exampleTitle')}</p>
+      <p className={`text-xs ${textSubtle}`}>
+        {meal ? t('payTags.exampleMealCaption') : t('payTags.exampleScheduleCaption')}
+      </p>
+      {rows.length === 0 ? (
+        <p className={`text-xs ${textSubtle}`}>
+          {t(form.cadence === 'INSTALLMENTS' ? 'payTags.exampleNeedSteps' : 'payTags.exampleNeedAmount')}
+        </p>
+      ) : (
+        <div className="grid grid-cols-[6.5rem_1fr] gap-x-3 gap-y-1 text-xs">
+          <span className="text-[#9aa3b5]">{t('payTags.exampleWhen')}</span>
+          <span className="text-[#9aa3b5]">{t('payTags.examplePay')}</span>
+          {rows.map((row) => (
+            <span key={row.when} className="contents">
+              <span className="text-[#eef0f6]">{row.when}</span>
+              <span className="text-[#eef0f6]">{row.pay}</span>
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 

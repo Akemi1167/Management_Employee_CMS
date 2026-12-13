@@ -1198,7 +1198,7 @@
       "unconfirmed": "Unconfirmed only"
     },
     "search": "Code or name",
-    "coverageHint": "Missing means the employee started before the month after the period (August: started before September) but has no attendance / penalty / payroll row. People who have not started, or who start from the next month, are not counted as missing. A zero penalty still needs a row (usually created with the attendance file). Unpublished rows are entered but not yet visible to employees.",
+    "coverageHint": "Missing means the employee started before the month after the period (August: started before September) but has no attendance / penalty / payroll row. People who have not started, who start from the next month, or who are marked as resigned are not counted as missing and do not block payroll approval. A zero penalty still needs a row (usually created with the attendance file). Unpublished rows are entered but not yet visible to employees.",
     "confirmHint": "Employees confirm on the employee portal after data is published. A republish with a new version requires confirmation again.",
     "missingShort": "missing",
     "presentCount": "{{present}} / {{roster}} employees have data",

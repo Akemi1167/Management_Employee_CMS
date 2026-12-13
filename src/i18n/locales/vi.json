@@ -1198,7 +1198,7 @@
       "unconfirmed": "Chỉ chưa xác nhận"
     },
     "search": "Mã hoặc họ tên",
-    "coverageHint": "Thiếu = nhân viên vào làm trước tháng sau của kỳ (kỳ 8: vào làm trước tháng 9) nhưng chưa có dòng chấm công / phạt / lương. Người chưa vào làm hoặc vào từ tháng sau không bị tính thiếu. Phạt = 0 vẫn phải có dòng (thường sinh kèm file chấm công). «Chưa công bố» là đã nhập nhưng nhân viên chưa thấy.",
+    "coverageHint": "Thiếu = nhân viên vào làm trước tháng sau của kỳ (kỳ 8: vào làm trước tháng 9) nhưng chưa có dòng chấm công / phạt / lương. Người chưa vào làm, vào từ tháng sau, hoặc đã đánh dấu nghỉ việc không bị tính thiếu và không chặn gửi duyệt bảng lương. Phạt = 0 vẫn phải có dòng (thường sinh kèm file chấm công). «Chưa công bố» là đã nhập nhưng nhân viên chưa thấy.",
     "confirmHint": "Nhân viên bấm đồng ý trên cổng nhân viên sau khi dữ liệu được công bố. Công bố lại phiên bản mới thì phải xác nhận lại.",
     "missingShort": "thiếu",
     "presentCount": "Đã có {{present}} / {{roster}} người trong kỳ",

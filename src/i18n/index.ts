@@ -4,6 +4,7 @@ import LanguageDetector from 'i18next-browser-languagedetector';
 import { assignmentLocales } from '@/pages/pay-tags/assignment-locales';
 import { rowLocales } from '@/pages/pay-tags/assignment-rows-locales';
 import { builderLocales } from '@/pages/pay-tags/tag-builder-locales';
+import { attendanceGenerateLocales } from '@/pages/hr/attendance-generate-locales';
 import { portalPreviewLocales } from '@/pages/payroll/portal-preview-locales';
 import vi from './locales/vi.json';
 import en from './locales/en.json';
@@ -22,9 +23,9 @@ i18n
   .use(initReactI18next)
   .init({
     resources: {
-      vi: { translation: { ...vi, tagBuilder: builderLocales.vi, assignment: assignmentLocales.vi, tagRows: rowLocales.vi, portalPreview: portalPreviewLocales.vi } },
-      en: { translation: { ...en, tagBuilder: builderLocales.en, assignment: assignmentLocales.en, tagRows: rowLocales.en, portalPreview: portalPreviewLocales.en } },
-      zh: { translation: { ...zh, tagBuilder: builderLocales.zh, assignment: assignmentLocales.zh, tagRows: rowLocales.zh, portalPreview: portalPreviewLocales.zh } },
+      vi: { translation: { ...vi, tagBuilder: builderLocales.vi, assignment: assignmentLocales.vi, tagRows: rowLocales.vi, portalPreview: portalPreviewLocales.vi, attendanceGenerate: attendanceGenerateLocales.vi } },
+      en: { translation: { ...en, tagBuilder: builderLocales.en, assignment: assignmentLocales.en, tagRows: rowLocales.en, portalPreview: portalPreviewLocales.en, attendanceGenerate: attendanceGenerateLocales.en } },
+      zh: { translation: { ...zh, tagBuilder: builderLocales.zh, assignment: assignmentLocales.zh, tagRows: rowLocales.zh, portalPreview: portalPreviewLocales.zh, attendanceGenerate: attendanceGenerateLocales.zh } },
     },
     fallbackLng: 'vi',
     supportedLngs: ['vi', 'en', 'zh'],

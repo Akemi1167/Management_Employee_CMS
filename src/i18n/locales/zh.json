@@ -644,6 +644,7 @@
     "overviewLarkEarning": "加项合计",
     "overviewLarkDeduction": "减项合计",
     "overviewLarkNoReason": "单据上没有原因",
+    "overviewLarkUnconverted": "{{count}} 笔外币款项因无法换算为越南盾而未计入。请在工资页面录入本期汇率以换算美元。",
     "overviewLarkHours": "加班总时长",
     "overviewProvisionalTitle": "本期临时工资估算",
     "overviewProvisionalHint": "周期 {{period}}：单据金额 + 档案基本工资。Base 无金额的加班按小时/天数折算。",

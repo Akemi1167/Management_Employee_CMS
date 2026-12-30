@@ -128,3 +128,38 @@ export function generatePeriodPayroll(period: string, reason: string) {
 export function fetchPortalPreview(employeeId: string, period: string) {
   return apiGet<PortalPreview>(`${API_ENDPOINTS.PAYROLL}/portal-preview`, { employeeId, period });
 }
+
+export type PeriodAttendancePreview = {
+  period: string;
+  employeeCount: number;
+  calculatedCount: number;
+  skippedCount: number;
+  skipped: Array<{ employeeCode: string; reason: string }>;
+  overtimeDays: number;
+  overtimeHours: number;
+  specialLeaveDays: number;
+  unpaidLeaveDays: number;
+  penalizedCount: number;
+  penaltyCount: number;
+  totalPenalty: string;
+  sessionId?: string;
+  sessionCode?: string;
+};
+
+export async function previewPeriodAttendance(period: string) {
+  const { data } = await apiClient.post<PeriodAttendancePreview>(
+    `${API_ENDPOINTS.ATTENDANCE}/calculate/preview`,
+    { period },
+    { timeout: 180_000 },
+  );
+  return data;
+}
+
+export async function generatePeriodAttendance(period: string, reason: string) {
+  const { data } = await apiClient.post<PeriodAttendancePreview>(
+    `${API_ENDPOINTS.ATTENDANCE}/calculate`,
+    { period, reason },
+    { timeout: 180_000 },
+  );
+  return data;
+}

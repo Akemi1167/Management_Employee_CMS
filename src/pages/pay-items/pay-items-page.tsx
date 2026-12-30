@@ -231,7 +231,11 @@ export function PayItemsPage() {
       { key: 'occurredOn', header: t('payItems.occurredOn'), render: (row) => formatDay(row.occurredOn) },
       { key: 'payItemTypeCode', header: t('payItems.type') },
       { key: 'hours', header: t('payItems.hours'), render: (row) => row.hours || '—' },
-      { key: 'amount', header: t('payItems.amount'), render: (row) => moneyText(row.amount) },
+      { key: 'amount', header: t('payItems.amount'), render: (row) =>
+          row.amount && row.currency && row.currency !== 'VND'
+            ? `${moneyText(row.amount)} ${row.currency}`
+            : moneyText(row.amount),
+      },
       {
         key: 'source',
         header: t('payItems.source'),
@@ -376,6 +380,9 @@ export function PayItemsPage() {
             const parts = [`${bucket.count}`];
             if (hours > 0) parts.push(`${hours.toLocaleString('vi-VN')}h`);
             if (money > 0) parts.push(moneyText(bucket.amount));
+            for (const [currency, value] of Object.entries(bucket.unconverted ?? {})) {
+              parts.push(`${moneyText(value)} ${currency}`);
+            }
             if (parts.length === 1) parts.push(moneyText('0'));
             return (
               <div key={key}>

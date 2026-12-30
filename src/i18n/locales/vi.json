@@ -644,6 +644,7 @@
     "overviewLarkEarning": "Tổng cộng",
     "overviewLarkDeduction": "Tổng trừ",
     "overviewLarkNoReason": "Chưa có nguyên nhân trên đơn",
+    "overviewLarkUnconverted": "{{count}} khoản ngoại tệ chưa được tính vì chưa đổi được sang VND. Nhập tỷ giá kỳ trên trang Bảng lương để quy đổi USD.",
     "overviewLarkHours": "Tổng giờ tăng ca",
     "overviewProvisionalTitle": "Lương tạm theo kỳ",
     "overviewProvisionalHint": "Kỳ {{period}}: cộng tiền trên đơn + lương CB hồ sơ. OT không có tiền trên Base thì quy đổi từ giờ/ngày.",

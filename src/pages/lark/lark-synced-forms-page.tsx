@@ -87,7 +87,10 @@ export function LarkSyncedFormsPage() {
       {
         key: 'amount',
         header: t('payItems.amount'),
-        render: (row) => (row.amount ? moneyText(row.amount) : '—'),
+        render: (row) =>
+          row.amount && row.currency && row.currency !== 'VND'
+            ? `${moneyText(row.amount)} ${row.currency}`
+            : moneyText(row.amount || null),
       },
       {
         key: 'reason',

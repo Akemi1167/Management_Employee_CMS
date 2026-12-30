@@ -12,6 +12,7 @@ export type ProvisionalPayItemInput = {
   period?: string | null;
   occurredOn?: string | null;
   amount?: string | null;
+  currency?: string | null;
   hours?: string | null;
   reason?: string | null;
 };
@@ -96,6 +97,23 @@ function toNumber(value: unknown): number {
   }
   const n = Number(value);
   return Number.isFinite(n) ? n : 0;
+}
+
+export function payItemCurrency(currency: string | null | undefined): string {
+  return (currency ?? '').trim().toUpperCase() || 'VND';
+}
+
+/** Đổi số tiền trên đơn sang VND theo tỷ giá kỳ. Trả null khi chưa đổi được. */
+export function payItemAmountInVnd(
+  amount: unknown,
+  currency: string | null | undefined,
+  fxRate: number | null | undefined,
+): number | null {
+  const value = toNumber(amount);
+  const code = payItemCurrency(currency);
+  if (code === 'VND' || value === 0) return value;
+  if ((code !== 'USD' && code !== 'USDT') || !fxRate || !(fxRate > 0)) return null;
+  return Math.round(value * fxRate);
 }
 
 function roundMoney(value: number): number {
@@ -203,15 +221,16 @@ export function estimateProvisionalPayroll(
     const code = (item.payItemTypeCode || '').toUpperCase();
     if (SALARY_PROFILE_SATELLITES.has(code)) continue;
 
-    const amount = toNumber(item.amount);
     const hours = toNumber(item.hours);
     const dayKey = item.occurredOn ? String(item.occurredOn).slice(0, 10) : '';
     const otMultiplier = dayKey ? (holidayMultipliers.get(dayKey) ?? 1) : 1;
 
     if (code === 'BASE_SALARY') {
-      baseFromItems += amount;
+      const raw = toNumber(item.amount);
+      baseFromItems += payItemAmountInVnd(raw, item.currency, fxRate) ?? raw;
       continue;
     }
+    const amount = payItemAmountInVnd(item.amount, item.currency, fxRate) ?? 0;
 
     if (isOvertimeHour(code)) {
       if (hours > 0) {

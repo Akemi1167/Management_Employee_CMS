@@ -402,6 +402,7 @@ export interface PenaltyRecord {
   currency: string | null;
   penaltyReason: string | null;
   penaltyStatus: string | null;
+  items?: PortalPreviewPenaltyItem[];
   note: string | null;
   totalAmount?: string | null;
   isCurrent?: boolean;
@@ -992,7 +993,13 @@ export interface PayItemReconcile {
   period: string;
   bySource: Record<
     string,
-    { count: number; amount: string; hours?: string; profileAmount?: string }
+    {
+      count: number;
+      amount: string;
+      hours?: string;
+      profileAmount?: string;
+      unconverted?: Record<string, string>;
+    }
   >;
   employees: Array<{
     employeeId: string;
@@ -1176,7 +1183,7 @@ export interface LeaveTypeRule {
   note: string | null;
 }
 
-export type PortalPreviewSource = 'PUBLISHED' | 'LIVE';
+export type PortalPreviewSource = 'PUBLISHED' | 'STAGING' | 'LIVE';
 
 export interface PortalPreviewAttendance {
   period: string;
@@ -1258,6 +1265,6 @@ export interface PortalPreview {
   };
   skipReason: string | null;
   attendance: PortalPreviewAttendance;
-  penalties: PortalPreviewPenalty;
+  penalties: PortalPreviewPenalty | null;
   payroll: PortalPreviewPayroll | null;
 }

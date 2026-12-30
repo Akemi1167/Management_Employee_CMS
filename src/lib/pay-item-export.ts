@@ -1,3 +1,4 @@
+import { payItemCurrency } from '@/lib/provisional-payroll';
 import {
   downloadXlsx,
   XLSX_STYLE,
@@ -153,6 +154,7 @@ function buildDetailSheet(
   let totalHours = 0;
   let totalAmount = 0;
   let validCount = 0;
+  const foreignTotals = new Map<string, number>();
 
   items.forEach((item, idx) => {
     const zebra = idx % 2 === 1;
@@ -164,7 +166,9 @@ function buildDetailSheet(
     if (!isDup && !isRejected) {
       validCount += 1;
       if (hoursNum != null) totalHours += hoursNum;
-      if (amountNum != null) totalAmount += amountNum;
+      const currency = payItemCurrency(item.currency);
+      if (amountNum != null && currency === 'VND') totalAmount += amountNum;
+      else if (amountNum != null) foreignTotals.set(currency, (foreignTotals.get(currency) ?? 0) + amountNum);
     }
 
     rows.push([
@@ -199,7 +203,7 @@ function buildDetailSheet(
     { v: '', s: XLSX_STYLE.TOTAL_LABEL },
     { v: Number(totalHours.toFixed(2)), s: XLSX_STYLE.TOTAL_DECIMAL, n: true },
     { v: Math.round(totalAmount), s: XLSX_STYLE.TOTAL_MONEY, n: true },
-    { v: '', s: XLSX_STYLE.TOTAL_LABEL },
+    { v: foreignTotals.size > 0 ? 'VND' : '', s: XLSX_STYLE.TOTAL_LABEL },
     { v: '', s: XLSX_STYLE.TOTAL_LABEL },
     { v: '', s: XLSX_STYLE.TOTAL_LABEL },
     { v: '', s: XLSX_STYLE.TOTAL_LABEL },
@@ -209,6 +213,27 @@ function buildDetailSheet(
     { v: '', s: XLSX_STYLE.TOTAL_LABEL },
   ]);
   rowHeights[totalRowIndex] = 24;
+  for (const [currency, total] of foreignTotals) {
+    rowHeights[rows.length + 1] = 24;
+    rows.push([
+      { v: `TỔNG CỘNG (${currency})`, s: XLSX_STYLE.TOTAL_LABEL },
+      ...Array.from({ length: 3 }, () => ({ v: '', s: XLSX_STYLE.TOTAL_LABEL })),
+      { v: Number(total.toFixed(2)), s: XLSX_STYLE.TOTAL_DECIMAL, n: true },
+    ]);
+  }
+  const merges = ['A1:P1', 'A2:P2', `A${totalRowIndex}:F${totalRowIndex}`];
+  for (const [currency, total] of foreignTotals) {
+    const rowIndex = rows.length + 1;
+    rows.push([
+      { v: `TỔNG CỘNG ${currency}`, s: XLSX_STYLE.TOTAL_LABEL },
+      ...Array.from({ length: 6 }, () => ({ v: '', s: XLSX_STYLE.TOTAL_LABEL })),
+      { v: Number(total.toFixed(2)), s: XLSX_STYLE.TOTAL_DECIMAL, n: true },
+      { v: currency, s: XLSX_STYLE.TOTAL_LABEL },
+      ...Array.from({ length: 7 }, () => ({ v: '', s: XLSX_STYLE.TOTAL_LABEL })),
+    ]);
+    rowHeights[rowIndex] = 24;
+    merges.push(`A${rowIndex}:F${rowIndex}`);
+  }
 
   return {
     name: sheetName,
@@ -217,7 +242,7 @@ function buildDetailSheet(
     freezeRows: 4,
     autoFilterRow: 4,
     rowHeights,
-    merges: ['A1:P1', 'A2:P2', `A${totalRowIndex}:F${totalRowIndex}`],
+    merges,
   };
 }
 
@@ -234,14 +259,27 @@ function summarizeGroup(items: PayItem[]) {
     hours += toNumber(item.hours);
     amount += toNumber(item.amount);
   }
-  return { count: items.length, duplicates, hours: Number(hours.toFixed(2)), amount: Math.round(amount) };
+  return { count: items.length, duplicates, hours: Number(hours.toFixed(2)), amount: Number(amount.toFixed(2)) };
 }
 
 function buildSummarySheet(
   subtitle: string,
-  groups: Array<{ name: string; items: PayItem[] }>,
+  allGroups: Array<{ name: string; items: PayItem[] }>,
   labels: ExportLabels,
 ): XlsxSheet {
+  // Tách tổng theo tiền tệ để không cộng USD lẫn với VND.
+  const groups = allGroups.flatMap((group) => {
+    const foreign = [
+      ...new Set(group.items.map((item) => payItemCurrency(item.currency)).filter((c) => c !== 'VND')),
+    ];
+    if (foreign.length === 0) return [{ ...group, currency: 'VND' }];
+    return ['VND', ...foreign].map((currency) => ({
+      name: `${group.name} (${currency})`,
+      currency,
+      items: group.items.filter((item) => payItemCurrency(item.currency) === currency),
+    }));
+  });
+  const foreignTotals = new Map<string, number>();
   const rows: XlsxRow[] = [
     [{ v: 'BÁO CÁO TỔNG HỢP ĐỐI CHIẾU ĐƠN PHẠT / TĂNG CA / THƯỞNG', s: XLSX_STYLE.TITLE }],
     [{ v: subtitle, s: XLSX_STYLE.SUBTITLE }],
@@ -261,20 +299,21 @@ function buildSummarySheet(
     grandCount += s.count;
     grandDup += s.duplicates;
     grandHours += s.hours;
-    grandAmount += s.amount;
+    if (group.currency === 'VND') grandAmount += s.amount;
+    else foreignTotals.set(group.currency, (foreignTotals.get(group.currency) ?? 0) + s.amount);
     rows.push([
       cText(group.name, zebra),
       cMoney(s.count, zebra),
       s.duplicates > 0 ? { v: s.duplicates, s: XLSX_STYLE.WARN_CENTER, n: true } : cMoney(0, zebra),
       cDecimal(s.hours, zebra),
-      cMoney(s.amount, zebra),
+      group.currency === 'VND' ? cMoney(Math.round(s.amount), zebra) : cDecimal(s.amount, zebra),
     ]);
     rowHeights[5 + idx] = 22;
   });
 
   const totalRowIndex = rows.length + 1;
   rows.push([
-    { v: 'TỔNG CỘNG', s: XLSX_STYLE.TOTAL_LABEL },
+    { v: foreignTotals.size > 0 ? 'TỔNG CỘNG (VND)' : 'TỔNG CỘNG', s: XLSX_STYLE.TOTAL_LABEL },
     { v: grandCount, s: XLSX_STYLE.TOTAL_MONEY, n: true },
     { v: grandDup, s: XLSX_STYLE.TOTAL_MONEY, n: true },
     { v: Number(grandHours.toFixed(2)), s: XLSX_STYLE.TOTAL_DECIMAL, n: true },

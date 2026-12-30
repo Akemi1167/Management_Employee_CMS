@@ -92,7 +92,11 @@ function SourceBanner({ source }: { source: PortalPreviewSource }) {
           : 'border-[#fbbf24]/40 bg-[#fbbf24]/10 text-[#fcd34d]',
       )}
     >
-      {source === 'PUBLISHED' ? t('portalPreview.publishedHint') : t('portalPreview.liveHint')}
+      {source === 'PUBLISHED'
+        ? t('portalPreview.publishedHint')
+        : source === 'STAGING'
+          ? t('portalPreview.stagingHint')
+          : t('portalPreview.liveHint')}
     </div>
   );
 }
@@ -111,13 +115,13 @@ function StatusBar({
         <div>
           <span className={cn('block', textFieldLabel)}>{t('portalPreview.version')}</span>
           <span className="text-sm font-medium text-[#eef0f6]">
-            {source === 'LIVE' ? t('portalPreview.previewVersion') : `v${record.version}`}
+            {source !== 'PUBLISHED' ? t('portalPreview.previewVersion') : `v${record.version}`}
           </span>
         </div>
         <div>
           <span className={cn('block', textFieldLabel)}>{t('portalPreview.publishedAt')}</span>
           <span className="text-sm font-medium text-[#eef0f6]">
-            {source === 'LIVE' ? t('portalPreview.notPublished') : formatDate(record.publishedAt)}
+            {source !== 'PUBLISHED' ? t('portalPreview.notPublished') : formatDate(record.publishedAt)}
           </span>
         </div>
         <div>
@@ -533,7 +537,13 @@ export function PortalPreviewPage() {
             <AttendanceView data={preview.data.attendance} source={preview.data.sources.attendance} />
           ) : null}
           {tab === 'penalties' ? (
-            <PenaltiesView data={preview.data.penalties} source={preview.data.sources.penalties} />
+            preview.data.penalties ? (
+              <PenaltiesView data={preview.data.penalties} source={preview.data.sources.penalties} />
+            ) : (
+              <div className={cn(cardClass, 'p-5')}>
+                <p className="text-sm text-[#fcd34d]">{t('portalPreview.skip.MISSING_FX_RATE')}</p>
+              </div>
+            )
           ) : null}
           {tab === 'payroll' ? (
             preview.data.payroll ? (

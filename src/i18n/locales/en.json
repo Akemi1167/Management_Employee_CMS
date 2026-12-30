@@ -644,6 +644,7 @@
     "overviewLarkEarning": "Total earning",
     "overviewLarkDeduction": "Total deduction",
     "overviewLarkNoReason": "No reason on this form",
+    "overviewLarkUnconverted": "{{count}} foreign-currency items are excluded because they cannot be converted to VND. Enter the period rate on the Payroll page to convert USD.",
     "overviewLarkHours": "Overtime hours",
     "overviewProvisionalTitle": "Provisional pay for period",
     "overviewProvisionalHint": "Period {{period}}: sum form amounts + profile base salary. OT without money on Base is converted from hours/days.",

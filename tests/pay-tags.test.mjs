@@ -425,3 +425,16 @@ test('group never overwrites a tag; personal edits carry previous values and res
   assert.equal(edits[0].body.anchorOn, '2026-02-01');
   assert.equal(planFor(meal, person, { ...draft, days: { NV0: '2026-12-16' } }, true).rows[0].error, 'after');
 });
+
+test('provisional payroll converts USD penalties at the period rate', () => {
+  const input = {
+    period: '2026-12',
+    baseSalary: '31000000',
+    items: [
+      { payItemTypeCode: 'PENALTY', status: 'APPROVED', period: '2026-12', amount: '2', currency: 'USD' },
+      { payItemTypeCode: 'PENALTY', status: 'APPROVED', period: '2026-12', amount: '50000', currency: 'VND' },
+    ],
+  };
+  assert.equal(estimateProvisionalPayroll({ ...input, fxRate: 26500 }).penalty, 103000);
+  assert.equal(estimateProvisionalPayroll(input).penalty, 50000);
+});

@@ -40,6 +40,7 @@ import {
   type PeriodPayrollPreview,
 } from '@/services/hr-records.service';
 import { useAuthStore } from '@/stores/auth-store';
+import { AttendanceGeneratePanel, PenaltyItemsList } from './attendance-generate-panel';
 import type { AttendanceRecord, PayrollRecord, PenaltyRecord, WorkflowStatus } from '@/types/api';
 
 const PAGE_SIZE = 20;
@@ -276,6 +277,7 @@ export function AttendanceListPage() {
     <PageContainer>
       <PageHeader title={t('attendance.title')} description={t('attendance.description')} />
       <FilterBar />
+      <AttendanceGeneratePanel period={query.period ?? ''} />
       <DataTable
         columns={columns}
         data={data?.items ?? []}
@@ -335,6 +337,7 @@ export function PenaltiesListPage() {
   const [reason, setReason] = useState('');
   const [amount, setAmount] = useState('');
   const [penaltyReason, setPenaltyReason] = useState('');
+  const editable = canEdit && source === 'staging';
 
   const penaltyQuery = {
     ...query,
@@ -393,7 +396,16 @@ export function PenaltiesListPage() {
       render: (row) => moneyText(row.amount ?? row.totalAmount),
     },
     { key: 'currency', header: t('penalties.currency') },
-    { key: 'penaltyReason', header: t('penalties.reason') },
+    {
+      key: 'penaltyReason',
+      header: t('penalties.reason'),
+      render: (row) =>
+        row.items?.length
+          ? [t('attendanceGenerate.itemCount', { count: row.items.length }), row.penaltyReason]
+              .filter(Boolean)
+              .join(' · ')
+          : (row.penaltyReason ?? '—'),
+    },
     { key: 'status', header: t('common.status'), render: (row) => <StatusBadge value={row.status} ns="workflow" /> },
   ];
 
@@ -401,11 +413,12 @@ export function PenaltiesListPage() {
     <PageContainer>
       <PageHeader title={t('penalties.title')} description={t('penalties.description')} />
       <FilterBar />
+      <AttendanceGeneratePanel period={query.period ?? ''} />
       <DataTable
         columns={columns}
         data={data?.items ?? []}
         loading={isLoading}
-        onRowClick={canEdit && source === 'staging' ? (row) => void openEdit(row) : undefined}
+        onRowClick={(row) => void openEdit(row)}
         serverSort={amountSort ? { key: 'amount', direction: amountSort } : null}
         onServerSortChange={(next) => {
           setPage(1);
@@ -416,30 +429,41 @@ export function PenaltiesListPage() {
       <Dialog
         open={Boolean(editing)}
         onClose={() => setEditing(null)}
-        title={t('penalties.edit')}
+        title={editable ? t('penalties.edit') : t('attendanceGenerate.details')}
         footer={
           <>
             <Button variant="outline" onClick={() => setEditing(null)}>
               {t('common.cancel')}
             </Button>
-            <Button disabled={reason.length < 10 || save.isPending} onClick={() => save.mutate()}>
-              {t('common.save')}
-            </Button>
+            {editable ? (
+              <Button disabled={reason.length < 10 || save.isPending} onClick={() => save.mutate()}>
+                {t('common.save')}
+              </Button>
+            ) : null}
           </>
         }
       >
-        <div className="mb-3 space-y-1.5">
-          <Label>{t('penalties.amount')}</Label>
-          <Input value={amount} onChange={(e) => setAmount(e.target.value)} />
-        </div>
-        <div className="mb-3 space-y-1.5">
-          <Label>{t('penalties.reason')}</Label>
-          <Input value={penaltyReason} onChange={(e) => setPenaltyReason(e.target.value)} />
-        </div>
-        <div className="space-y-1.5">
-          <Label>{t('common.reason')}</Label>
-          <Input value={reason} onChange={(e) => setReason(e.target.value)} />
-        </div>
+        <PenaltyItemsList items={editing?.items} editable={editable} />
+        {editable ? (
+          <>
+            <div className="mb-3 space-y-1.5">
+              <Label>{t('penalties.amount')}</Label>
+              <Input value={amount} onChange={(e) => setAmount(e.target.value)} />
+            </div>
+            <div className="mb-3 space-y-1.5">
+              <Label>{t('penalties.reason')}</Label>
+              <Input value={penaltyReason} onChange={(e) => setPenaltyReason(e.target.value)} />
+            </div>
+            <div className="space-y-1.5">
+              <Label>{t('common.reason')}</Label>
+              <Input value={reason} onChange={(e) => setReason(e.target.value)} />
+            </div>
+          </>
+        ) : editing?.items?.length ? null : (
+          <p className="text-sm text-[#b8bfd0]">
+            {moneyText(editing?.amount ?? editing?.totalAmount)} · {editing?.penaltyReason || '—'}
+          </p>
+        )}
       </Dialog>
     </PageContainer>
   );
@@ -815,8 +839,8 @@ export function PayrollListPage() {
         {editing?.components?.length ? (
           <div className="mb-4 text-sm text-[#b8bfd0]">
             <p className="mb-1 font-medium text-[#eef0f6]">{t('payroll.components')}</p>
-            {editing.components.map((item) => (
-              <p key={`${item.code}-${item.label}`}>
+            {editing.components.map((item, index) => (
+              <p key={`${item.code}-${index}`}>
                 {item.label ?? item.code}: {moneyText(item.amount)}
               </p>
             ))}

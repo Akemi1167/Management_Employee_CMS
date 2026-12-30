@@ -40,7 +40,11 @@ import {
   toDateInput,
 } from '@/lib/period';
 import { computePayTagPayroll } from '@/lib/pay-tag-schedule';
-import { estimateProvisionalPayroll } from '@/lib/provisional-payroll';
+import {
+  estimateProvisionalPayroll,
+  payItemAmountInVnd,
+  payItemCurrency,
+} from '@/lib/provisional-payroll';
 import { fetchHolidays } from '@/services/holiday.service';
 import { fetchPeriodPayrollFx } from '@/services/hr-records.service';
 import { fetchPayTags } from '@/services/pay-tag.service';
@@ -597,15 +601,21 @@ function EmployeeOverviewPanel({
   const larkMoneySplit = useMemo(() => {
     let earning = 0;
     let deduction = 0;
+    let unconverted = 0;
     for (const item of larkForTotals) {
       if (isOvertimePayItemCode(item.payItemTypeCode)) continue;
-      const amount = Math.abs(payItemAmountNumber(item.amount));
+      const converted = payItemAmountInVnd(item.amount, item.currency, fxRate);
+      if (converted === null) {
+        unconverted += 1;
+        continue;
+      }
+      const amount = Math.abs(converted);
       if (amount === 0) continue;
       if (typeKind(item.payItemTypeCode) === 'DEDUCTION') deduction += amount;
       else earning += amount;
     }
-    return { earning, deduction };
-  }, [larkForTotals, typeKind]);
+    return { earning, deduction, unconverted };
+  }, [larkForTotals, typeKind, fxRate]);
   const larkOtHourTotal = useMemo(
     () =>
       larkForTotals.reduce((sum, item) => {
@@ -657,6 +667,11 @@ function EmployeeOverviewPanel({
             />
           </FilterField>
         </div>
+        {larkMoneySplit.unconverted > 0 ? (
+          <p className="mt-3 text-xs text-[#fcd34d]">
+            {t('employees.overviewLarkUnconverted', { count: larkMoneySplit.unconverted })}
+          </p>
+        ) : null}
         {provisional ? (
           <>
             <div className="mt-3 flex flex-wrap items-end gap-6">
@@ -812,6 +827,14 @@ function EmployeeOverviewPanel({
                   const isOtDay = code === 'OVERTIME_DAY';
                   const isOtHour = code === 'OVERTIME' || code === 'OVERTIME_HOUR';
                   const amount = payItemAmountNumber(item.amount);
+                  const currency = payItemCurrency(item.currency);
+                  const converted = payItemAmountInVnd(amount, currency, fxRate);
+                  const moneyLabel =
+                    currency === 'VND'
+                      ? signedPayItemMoney(amount, kind)
+                      : converted === null
+                        ? `${signedPayItemMoney(amount, kind)} ${currency}`
+                        : `${signedPayItemMoney(converted, kind)} (${moneyText(Math.abs(amount))} ${currency})`;
                   const hours = payItemAmountNumber(item.hours);
                   const qtyLabel = isOtDay
                     ? overtimeDayQuantity(item) > 0
@@ -822,7 +845,7 @@ function EmployeeOverviewPanel({
                     : isOtHour && hours > 0
                       ? t('employees.overviewLarkQtyHours', { n: formatHoursTotal(hours) })
                       : amount !== 0
-                        ? signedPayItemMoney(amount, kind)
+                        ? moneyLabel
                         : '';
                   const reason = (item.reason || '').trim();
                   const kindLabel = t(`payItemKind.${kind}`);
@@ -2356,7 +2379,9 @@ function EmployeePenaltyPanel({
       sourceLabel: t(`source.${row.source}`),
       amount: row.amount ?? row.totalAmount ?? null,
       currency: row.currency,
-      penaltyReason: row.penaltyReason,
+      penaltyReason:
+        row.penaltyReason ||
+        (row.items?.length ? t('attendanceGenerate.itemCount', { count: row.items.length }) : null),
       statusLabel: row.status ? <StatusBadge value={row.status} ns="workflow" /> : '—',
       sortPeriod: row.period,
     }));

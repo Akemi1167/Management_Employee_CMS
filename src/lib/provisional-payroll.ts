@@ -27,6 +27,8 @@ export type ProvisionalPayrollInput = {
   period: string;
   /** Lương CB trên hồ sơ — dùng khi kỳ không có item BASE_SALARY có amount. */
   baseSalary: string | number | null | undefined;
+  salaryCurrency?: string | null;
+  fxRate?: number | null;
   items: ProvisionalPayItemInput[];
   /** Gio lam / ngay (policy). Mac dinh 9. */
   workHoursPerDay?: number | null;
@@ -151,7 +153,14 @@ export function estimateProvisionalPayroll(
 ): ProvisionalPayrollEstimate | null {
   if (!input.period) return null;
 
-  const profileBase = toNumber(input.baseSalary);
+  const rawProfileBase = toNumber(input.baseSalary);
+  const salaryCurrency = (input.salaryCurrency ?? 'VND').trim().toUpperCase();
+  const fxRate =
+    input.fxRate != null && Number.isFinite(input.fxRate) && input.fxRate > 0 ? input.fxRate : null;
+  const profileBase =
+    (salaryCurrency === 'USD' || salaryCurrency === 'USDT') && rawProfileBase != null && fxRate
+      ? Math.round(rawProfileBase * fxRate)
+      : rawProfileBase;
   const workHoursPerDay =
     input.workHoursPerDay != null &&
     Number.isFinite(input.workHoursPerDay) &&

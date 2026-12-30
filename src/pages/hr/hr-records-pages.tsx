@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
+import { Download, Eye } from 'lucide-react';
 import { PageContainer } from '@/components/layout/page-container';
 import { PageHeader } from '@/components/layout/page-header';
 import { DataTable, type Column } from '@/components/shared/data-table';
@@ -10,6 +11,7 @@ import { EmployeeLink } from '@/components/shared/employee-link';
 import { FilterField, FilterGrid } from '@/components/shared/filter-bar';
 import { PeriodSelect } from '@/components/shared/period-select';
 import { StatusBadge } from '@/components/shared/status-badge';
+import { StepUpDialog } from '@/components/shared/step-up-dialog';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -19,6 +21,7 @@ import { cardClass } from '@/constants/theme';
 import { PERMISSION } from '@/constants/api-endpoints';
 import { getApiErrorMessage, moneyText } from '@/lib/api-client';
 import { ALL_PERIODS, periodFilterValue, previousPeriod } from '@/lib/period';
+import { exportPeriodPayrollXlsx } from '@/lib/payroll-export';
 import { fetchEmployee } from '@/services/employee.service';
 import {
   fetchAttendance,
@@ -27,9 +30,14 @@ import {
   fetchPayrollRecord,
   fetchPenalties,
   fetchPenaltyRecord,
+  fetchPeriodPayrollFx,
+  generatePeriodPayroll,
   patchAttendance,
   patchPayroll,
   patchPenalty,
+  previewPeriodPayroll,
+  savePeriodPayrollFx,
+  type PeriodPayrollPreview,
 } from '@/services/hr-records.service';
 import { useAuthStore } from '@/stores/auth-store';
 import type { AttendanceRecord, PayrollRecord, PenaltyRecord, WorkflowStatus } from '@/types/api';
@@ -440,17 +448,35 @@ export function PenaltiesListPage() {
 export function PayrollListPage() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
+  const [, setSearchParams] = useSearchParams();
   const canEdit = useAuthStore((s) => s.hasPermission(PERMISSION.PAYROLL_STAGING_UPDATE));
+  const canSeeSalary = useAuthStore((s) => s.hasPermission(PERMISSION.EMPLOYEE_SALARY_READ));
   const { page, setPage, source, query } = useHrFilters();
   const [editing, setEditing] = useState<PayrollRecord | null>(null);
   const [reason, setReason] = useState('');
   const [form, setForm] = useState<Record<string, string>>({});
+  const [preview, setPreview] = useState<PeriodPayrollPreview | null>(null);
+  const [generateReason, setGenerateReason] = useState('');
+  const [fxRate, setFxRate] = useState('');
+  const [fxReason, setFxReason] = useState('');
+  const [stepUpOpen, setStepUpOpen] = useState(false);
+  const [stepUpKind, setStepUpKind] = useState<'generate' | 'fx'>('generate');
+  const period = query.period ?? '';
 
   const { data, isLoading } = useQuery({
     queryKey: ['payroll', query],
     queryFn: () => fetchPayroll(query),
   });
   const names = useEmployeeNames(data?.items ?? []);
+  const fx = useQuery({
+    queryKey: ['payroll-fx', period],
+    queryFn: () => fetchPeriodPayrollFx(period),
+    enabled: canSeeSalary && Boolean(period),
+  });
+
+  useEffect(() => {
+    setFxRate(fx.data?.rate ?? '');
+  }, [fx.data?.rate, period]);
 
   const save = useMutation({
     mutationFn: () => patchPayroll(editing!.id, { reason, ...compactFields(form) }),
@@ -519,10 +545,250 @@ export function PayrollListPage() {
     note: t('common.note'),
   };
 
+  const exportPayroll = useMutation({
+    mutationFn: async () => {
+      const result = preview?.period === period ? preview : await previewPeriodPayroll(period);
+      if (preview?.period !== period) setPreview(result);
+      return exportPeriodPayrollXlsx(result, {
+        sheetPayroll: t('payroll.export.sheetPayroll'),
+        sheetComponents: t('payroll.export.sheetComponents'),
+        sheetSkipped: t('payroll.export.sheetSkipped'),
+        title: t('payroll.export.title'),
+        headers: [
+          t('employees.code'),
+          t('employees.name'),
+          t('employees.department'),
+          t('employees.salaryCurrency'),
+          t('payroll.baseSalary'),
+          t('payroll.totalBase'),
+          t('payroll.payableDays'),
+          t('payroll.export.periodWorkingDays'),
+          t('payroll.periodSalary'),
+          t('payroll.export.overtimeDays'),
+          t('payroll.overtimeHours'),
+          t('payroll.gross'),
+          t('payroll.deduction'),
+          t('payroll.net'),
+          t('payroll.usdt'),
+          t('payroll.export.carryover'),
+          t('common.note'),
+        ],
+        componentHeaders: [
+          t('employees.code'),
+          t('employees.name'),
+          t('payroll.export.componentCode'),
+          t('payroll.export.componentKind'),
+          t('payroll.components'),
+          t('payItems.amount'),
+          t('common.note'),
+        ],
+        skippedHeaders: [t('employees.code'), t('common.reason')],
+        earning: t('payroll.export.earning'),
+        deduction: t('payroll.export.deduction'),
+      });
+    },
+    onSuccess: ({ filename, totalRows }) => {
+      toast.success(t('payroll.export.done', { count: totalRows, filename }));
+    },
+    onError: (error) => toast.error(getApiErrorMessage(error)),
+  });
+
+  const previewPayroll = useMutation({
+    mutationFn: () => previewPeriodPayroll(period),
+    onSuccess: (result) => {
+      setPreview(result);
+      toast.success(
+        t('payroll.previewReady', {
+          calculated: result.calculatedCount,
+          total: result.employeeCount,
+          net: moneyText(result.totalNet),
+        }),
+      );
+    },
+    onError: (error) => toast.error(getApiErrorMessage(error)),
+  });
+
+  const generatePayroll = useMutation({
+    mutationFn: () => generatePeriodPayroll(period, generateReason.trim()),
+    onSuccess: (result) => {
+      setPreview(result);
+      setStepUpOpen(false);
+      toast.success(t('payroll.generated', { code: result.sessionCode ?? '' }));
+      if (result.sessionId) {
+        setSearchParams((current) => {
+          const next = new URLSearchParams(current);
+          next.set('period', period);
+          next.set('source', 'staging');
+          next.set('importSessionId', result.sessionId!);
+          return next;
+        });
+      }
+      void queryClient.invalidateQueries({ queryKey: ['payroll'] });
+    },
+    onError: (error) => {
+      const message = getApiErrorMessage(error);
+      if (/xac thuc lai|xác thực lại/i.test(message)) {
+        setStepUpKind('generate');
+        setStepUpOpen(true);
+        return;
+      }
+      toast.error(message);
+    },
+  });
+
+  const saveFx = useMutation({
+    mutationFn: () => savePeriodPayrollFx(period, fxRate.trim(), fxReason.trim()),
+    onSuccess: (result) => {
+      setStepUpOpen(false);
+      setFxRate(result.rate ?? '');
+      toast.success(t('payroll.fxSaved', { rate: result.rate ?? '' }));
+      void queryClient.invalidateQueries({ queryKey: ['payroll-fx', period] });
+      void queryClient.invalidateQueries({ queryKey: ['payroll'] });
+      if (preview) previewPayroll.mutate();
+    },
+    onError: (error) => {
+      const message = getApiErrorMessage(error);
+      if (/xac thuc lai|xác thực lại/i.test(message)) {
+        setStepUpKind('fx');
+        setStepUpOpen(true);
+        return;
+      }
+      toast.error(message);
+    },
+  });
+
   return (
     <PageContainer>
-      <PageHeader title={t('payroll.title')} description={t('payroll.description')} />
+      <PageHeader
+        title={t('payroll.title')}
+        description={t('payroll.description')}
+        actions={
+          canSeeSalary ? (
+            <>
+              <Button variant="outline" asChild>
+                <Link to={`/portal-preview${period ? `?period=${encodeURIComponent(period)}` : ''}`}>
+                  <Eye className="h-4 w-4" />
+                  {t('portalPreview.open')}
+                </Link>
+              </Button>
+              <Button
+                variant="outline"
+                disabled={!period || exportPayroll.isPending}
+                onClick={() => exportPayroll.mutate()}
+              >
+                <Download className="h-4 w-4" />
+                {exportPayroll.isPending ? t('common.loading') : t('payroll.export.button')}
+              </Button>
+            </>
+          ) : null
+        }
+      />
       <FilterBar />
+      {canSeeSalary ? (
+        <div className={`${cardClass} mb-4 space-y-3 p-4`}>
+          <div>
+            <p className="font-medium text-[#eef0f6]">{t('payroll.calculateTitle')}</p>
+            <p className="text-sm text-[#b8bfd0]">{t('payroll.calculateHint')}</p>
+          </div>
+          {!period ? <p className="text-sm text-[#f0c36d]">{t('payroll.needPeriod')}</p> : null}
+          {period ? (
+            <div className="space-y-2 rounded-md border border-[#2a3040] p-3">
+              <p className="text-sm font-medium text-[#eef0f6]">{t('payroll.fxTitle')}</p>
+              <p className="text-sm text-[#b8bfd0]">
+                {fx.data?.usdtReady
+                  ? t('payroll.fxReady', {
+                      rate: fx.data.rate,
+                      source: fx.data.source,
+                      day: fx.data.payoutDay,
+                    })
+                  : t('payroll.fxMissing', { source: 'TAI', day: 11 })}
+              </p>
+              {canEdit ? (
+                <div className="grid gap-2 sm:grid-cols-[10rem_1fr_auto]">
+                  <Input
+                    value={fxRate}
+                    onChange={(e) => setFxRate(e.target.value)}
+                    placeholder={fx.data?.rate ?? t('payroll.fxRate')}
+                    inputMode="decimal"
+                  />
+                  <Input
+                    value={fxReason}
+                    onChange={(e) => setFxReason(e.target.value)}
+                    placeholder={t('payroll.fxReason')}
+                  />
+                  <Button
+                    variant="outline"
+                    disabled={
+                      !period ||
+                      !/^\d{1,7}(\.\d{1,4})?$/.test(fxRate.trim()) ||
+                      fxReason.trim().length < 10 ||
+                      saveFx.isPending
+                    }
+                    onClick={() => saveFx.mutate()}
+                  >
+                    {t('payroll.fxSave')}
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              disabled={!period || previewPayroll.isPending}
+              onClick={() => previewPayroll.mutate()}
+            >
+              {t('payroll.preview')}
+            </Button>
+            {canEdit ? (
+              <Button
+                disabled={!period || generateReason.trim().length < 10 || generatePayroll.isPending}
+                onClick={() => generatePayroll.mutate()}
+              >
+                {t('payroll.generate')}
+              </Button>
+            ) : null}
+          </div>
+          {canEdit ? (
+            <div className="space-y-1.5">
+              <Label>{t('payroll.reason')}</Label>
+              <Input value={generateReason} onChange={(e) => setGenerateReason(e.target.value)} />
+            </div>
+          ) : null}
+          {preview ? (
+            <div className="space-y-2 text-sm text-[#b8bfd0]">
+              <p>
+                {t('payroll.previewReady', {
+                  calculated: preview.calculatedCount,
+                  total: preview.employeeCount,
+                  net: moneyText(preview.totalNet),
+                })}
+              </p>
+              {preview.coverage ? (
+                <p>
+                  {t('payroll.coverage', {
+                    withPolicy: preview.coverage.withPolicy,
+                    withoutPolicy: preview.coverage.withoutPolicy,
+                    withPayTags: preview.coverage.withPayTags,
+                    withoutPayTags: preview.coverage.withoutPayTags,
+                    holidays: preview.coverage.holidayCount,
+                  })}
+                </p>
+              ) : null}
+              {preview.warnings.map((warning) => (
+                <p key={warning}>{warning}</p>
+              ))}
+              {preview.skippedCount > 0 ? (
+                <p>
+                  {t('payroll.skipped', { count: preview.skippedCount })}
+                  {': '}
+                  {preview.skipped.map((row) => row.employeeCode).join(', ')}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
       <DataTable
         columns={columns}
         data={data?.items ?? []}
@@ -567,6 +833,16 @@ export function PayrollListPage() {
           <Input value={reason} onChange={(e) => setReason(e.target.value)} />
         </div>
       </Dialog>
+      <StepUpDialog
+        open={stepUpOpen}
+        action={stepUpKind === 'fx' ? 'payroll:fx' : 'payroll:calculate'}
+        onClose={() => setStepUpOpen(false)}
+        onVerified={() => {
+          setStepUpOpen(false);
+          if (stepUpKind === 'fx') saveFx.mutate();
+          else generatePayroll.mutate();
+        }}
+      />
     </PageContainer>
   );
 }

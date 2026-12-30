@@ -141,6 +141,90 @@ export type PeriodStatus =
   | 'LOCKED'
   | 'CANCELLED';
 
+export type EmployeeRosterDriftKind =
+  | 'CODE_MISMATCH'
+  | 'ACTIVE_NOT_ON_EMPLOYEE_LIST'
+  | 'ACTIVE_ON_LEAVERS'
+  | 'ACTIVE_MISSING_BOTH'
+  | 'ACTIVE_ON_BOTH_LISTS'
+  | 'TERMINATED_ON_EMPLOYEE_LIST'
+  | 'LEAVERS_IDENTITY_MISMATCH';
+
+export interface EmployeeRosterDriftItem {
+  kind: EmployeeRosterDriftKind;
+  employeeId: string;
+  cmsCode: string;
+  fullName: string;
+  departmentCode: string;
+  employmentStatus: string;
+  previousCode: string | null;
+  nextCode: string | null;
+  previousSessionCode: string | null;
+  previousSessionAt: string | null;
+  laterSessionCode: string | null;
+  laterSessionAt: string | null;
+  latestSessionCode: string | null;
+  latestSessionAt: string | null;
+  unionId: string | null;
+  recordId: string | null;
+  onEmployeeList: boolean;
+  onLeavers: boolean;
+  larkName: string | null;
+  larkDepartment: string | null;
+  reason: string;
+}
+
+export interface EmployeeRosterDriftReport {
+  fetchedAt: string;
+  employeeListCount: number;
+  leaversListCount: number;
+  cmsCount: number;
+  items: EmployeeRosterDriftItem[];
+  counts: Record<EmployeeRosterDriftKind, number>;
+}
+
+export interface SalaryMatchItem {
+  employeeId: string;
+  employeeCode: string;
+  fullName: string;
+  departmentCode: string;
+  position: string | null;
+  salaryCurrency: string | null;
+  current: {
+    baseSalary: string | null;
+    probationSalary: string | null;
+    confirmedSalary: string | null;
+    raiseMax: string | null;
+  };
+  form: {
+    baseSalary: string | null;
+    probationSalary: string | null;
+    confirmedSalary: string | null;
+    raiseMax: string | null;
+    salaryCurrency: string | null;
+  };
+  positionAdjust: {
+    fromPosition: string | null;
+    toPosition: string | null;
+    effectiveOn: string | null;
+    baseSalaryBefore: string | null;
+    baseSalaryAfter: string | null;
+    confirmedSalaryBefore: string | null;
+    confirmedSalaryAfter: string | null;
+    larkBaseRecordId: string | null;
+    larkRecordUrl: string | null;
+  } | null;
+  salaryFormRecordId: string | null;
+  salaryFormUrl: string | null;
+  reason: string | null;
+  detectedAt: string | null;
+}
+
+export interface SalaryMatchList {
+  total: number;
+  items: SalaryMatchItem[];
+}
+
 export interface Employee {
   id: string;
   employeeCode: string;
@@ -160,14 +244,28 @@ export interface Employee {
   probationSalary?: string | null;
   confirmedSalary?: string | null;
   raiseMax?: string | null;
+  salaryCurrency?: string | null;
   pendingSalarySync?: {
     baseSalary: string | null;
     probationSalary: string | null;
     confirmedSalary: string | null;
     raiseMax: string | null;
+    salaryCurrency?: string | null;
     detectedAt: string | null;
+    larkBaseRecordId?: string | null;
+    reason?: string | null;
   } | null;
-  payTagAssignments?: Array<{
+  positionAdjustLock?: {
+    fromPosition: string | null;
+    toPosition: string | null;
+    effectiveOn: string | null;
+    larkBaseRecordId: string | null;
+    baseSalaryBefore: string | null;
+    baseSalaryAfter: string | null;
+    confirmedSalaryBefore: string | null;
+    confirmedSalaryAfter: string | null;
+  } | null;
+  payTagAssignments?: Array<YearEndSnapshot & {
     tagId: string;
     anchorOn: string;
     /** Ngày xuống chức, chỉ dùng cho thẻ cơm. */
@@ -190,7 +288,20 @@ export interface Employee {
 
 export type PayTagKind = 'TEMPORARY' | 'PERMANENT';
 export type PayTagCadence = 'MONTHLY' | 'EVERY_6_MONTHS' | 'INSTALLMENTS' | 'ONCE';
-export type PayTagSettlement = 'STANDARD' | 'MEAL';
+export type PayTagSettlement = 'STANDARD' | 'MEAL' | import('@/lib/year-end-pay').YearEndSettlement;
+export interface YearEndSnapshot {
+  yearEndBasis?: string;
+  yearEndHireOn?: string;
+  yearEndAmount?: string;
+}
+export type PayTagAnchorType = 'HIRE' | 'PROMOTION' | 'RELOCATION' | 'EFFECTIVE' | 'START';
+
+export type PayTagPerson = Pick<Employee, 'id' | 'employeeCode' | 'fullName' | 'hiredAt'> & {
+  cutoffDay?: number;
+  payTagAssignments: Array<Omit<NonNullable<Employee['payTagAssignments']>[number], 'assignedAt'>>;
+};
+
+export type PayTagGroup = { departmentCode: string; workMode: EmployeeWorkMode };
 
 export interface PayTagInstallment {
   monthsAfterAnchor: number;
@@ -202,7 +313,8 @@ export interface PayTag {
   code: string;
   name: string;
   description: string;
-  group?: string;
+  anchorType?: PayTagAnchorType | null;
+  group?: string | null;
   rates?: Array<{ key: string; label: string; amount: string }>;
   amount: string | null;
   currency: string;
@@ -223,13 +335,14 @@ export type PayTagBulkStatus =
   | 'TERMINATED'
   | 'DUPLICATE_IN_LIST'
   | 'MISSING_ANCHOR'
+  | 'INVALID_YEAR_END'
   | 'INVALID_ANCHOR';
 
 export interface PayTagBulkResult {
   dryRun: boolean;
   total: number;
   counts: Record<PayTagBulkStatus, number>;
-  rows: Array<{ employeeCode: string; anchorOn: string | null; status: PayTagBulkStatus }>;
+  rows: Array<{ employeeCode: string; anchorOn: string | null; status: PayTagBulkStatus; yearEndAmount?: string }>;
 }
 
 export interface EmployeePortalAccount {
@@ -600,7 +713,13 @@ export interface PeriodOverview {
 }
 
 export type LarkDataSourceKind = 'BASE' | 'SHEET';
-export type LarkDataSourcePurpose = 'ATTENDANCE' | 'PAYROLL' | 'PENALTY' | 'EMPLOYEE' | 'GENERIC';
+export type LarkDataSourcePurpose =
+  | 'ATTENDANCE'
+  | 'PAYROLL'
+  | 'PENALTY'
+  | 'EMPLOYEE'
+  | 'POSITION'
+  | 'GENERIC';
 
 export type LarkCredentialSource = 'database' | 'env' | 'none';
 
@@ -659,6 +778,9 @@ export interface LarkDataSource {
   defaultPayItemTypeCode: string | null;
   /** EMPLOYEE: tự cập nhật TERMINATED khi Base báo đã nghỉ và CMS đã có hồ sơ. */
   syncApplyTerminated: boolean;
+  /** null = lịch chung. 0 = không tự đồng bộ nguồn này. */
+  syncIntervalMinutes: number | null;
+  lastAutoSyncAt: string | null;
   lastTestedAt: string | null;
   lastTestOk: boolean;
   lastTestMessage: string | null;
@@ -714,9 +836,26 @@ export interface PayItem {
   larkDataSourceName: string | null;
   larkBaseRecordId: string | null;
   larkApprovalInstanceId: string | null;
+  larkRecordUrl: string | null;
+  employeeFullName: string | null;
   createdBy: string;
   decidedBy: string | null;
   decidedAt: string | null;
+}
+
+export interface LarkSyncedForm extends PayItem {
+  kind?: 'PAY_ITEM' | 'POSITION';
+}
+
+export interface LarkSyncedFormSource {
+  id: string;
+  name: string;
+  purpose: string;
+  defaultPayItemTypeCode: string | null;
+}
+
+export interface LarkSyncedFormList extends Paginated<LarkSyncedForm> {
+  sources: LarkSyncedFormSource[];
 }
 
 export type PayrollComponentKind = 'EARNING' | 'DEDUCTION';
@@ -974,6 +1113,26 @@ export interface LarkDataSourceUpsert {
   fieldMap?: Record<string, string>;
   defaultPayItemTypeCode?: string | null;
   syncApplyTerminated?: boolean;
+  /** null = lịch chung. 0 = không tự đồng bộ nguồn này. */
+  syncIntervalMinutes?: number | null;
+}
+
+export interface EmployeeFieldChange {
+  field: string;
+  before: string | null;
+  after: string | null;
+}
+
+export interface EmployeeChangeLogItem {
+  id: string;
+  occurredAt: string;
+  actor: string | null;
+  actorUserId: string | null;
+  action: string;
+  source: 'cms' | 'lark_sync' | 'lark_salary' | 'lark_position';
+  reason: string | null;
+  result: string;
+  changes: EmployeeFieldChange[];
 }
 
 export interface AuditEvent {
@@ -1015,4 +1174,90 @@ export interface LeaveTypeRule {
   deductionPercent: number;
   enabled: boolean;
   note: string | null;
+}
+
+export type PortalPreviewSource = 'PUBLISHED' | 'LIVE';
+
+export interface PortalPreviewAttendance {
+  period: string;
+  version: number;
+  summary: {
+    periodWorkingDays: string | null;
+    actualWorkedDays: string | null;
+    overtimeDays: string | null;
+    overtimeHours: string | null;
+    specialLeaveDays: string | null;
+    unpaidLeaveDays: string | null;
+  };
+  note: string | null;
+  publishedAt: string;
+  confirmed: boolean;
+  confirmedAt: string | null;
+}
+
+export interface PortalPreviewPenaltyItem {
+  reason: string;
+  amount: string | null;
+  occurredOn: string | null;
+  penaltyStatus: string;
+}
+
+export interface PortalPreviewPenalty {
+  period: string;
+  version: number;
+  totalAmount: string | null;
+  currency: string;
+  reason: string | null;
+  items: PortalPreviewPenaltyItem[];
+  publishedAt: string;
+  confirmed: boolean;
+  confirmedAt: string | null;
+}
+
+export interface PortalPreviewPayrollComponent {
+  code: string;
+  kind: string;
+  label: string;
+  amount: string | null;
+}
+
+export interface PortalPreviewPayroll {
+  period: string;
+  version: number;
+  baseSalary: string | null;
+  totalBaseSalary: string | null;
+  periodSalary: string | null;
+  periodWorkingDays: string | null;
+  actualWorkedDays: string | null;
+  overtimeDays: string | null;
+  overtimeHours: string | null;
+  netAmount: string | null;
+  usdtAmount: string | null;
+  currency: string;
+  grossAmount: string | null;
+  totalDeduction: string | null;
+  components: PortalPreviewPayrollComponent[];
+  note: string | null;
+  publishedAt: string;
+  confirmed: boolean;
+  confirmedAt: string | null;
+}
+
+export interface PortalPreview {
+  period: string;
+  employee: {
+    id: string;
+    employeeCode: string;
+    fullName: string;
+    departmentCode: string;
+  };
+  sources: {
+    attendance: PortalPreviewSource;
+    penalties: PortalPreviewSource;
+    payroll: PortalPreviewSource;
+  };
+  skipReason: string | null;
+  attendance: PortalPreviewAttendance;
+  penalties: PortalPreviewPenalty;
+  payroll: PortalPreviewPayroll | null;
 }

@@ -1,21 +1,25 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import {
+  ClipboardCopy,
+  Download,
   Eye,
+  FileUp,
   Pencil,
   PlugZap,
   Plus,
   RefreshCw,
   Save,
   Search,
+  Settings,
   Trash2,
 } from 'lucide-react';
 import { PageContainer } from '@/components/layout/page-container';
 import { PageHeader } from '@/components/layout/page-header';
 import { DataTable, type Column } from '@/components/shared/data-table';
-import { IconActionButton } from '@/components/shared/icon-action';
+import { HoverTip, IconActionButton } from '@/components/shared/icon-action';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
@@ -26,6 +30,15 @@ import { Switch } from '@/components/ui/switch';
 import { PERMISSION } from '@/constants/api-endpoints';
 import { cardClass, textColumnHeader, textSubtle } from '@/constants/theme';
 import { getApiErrorMessage } from '@/lib/api-client';
+import {
+  copyText,
+  downloadLarkDataSourcesExport,
+  parseLarkDataSourcesExport,
+  serializeLarkDataSourcesExport,
+  toCreateBody,
+  toUpdateBody,
+  type LarkDataSourceExportPayload,
+} from '@/lib/lark-data-source-export';
 import { formatDate, formatPeriod, getLarkBaseSyncRangeReminder } from '@/lib/period';
 import { cn } from '@/lib/utils';
 import {
@@ -63,8 +76,25 @@ import type {
   PayItemType,
 } from '@/types/api';
 
+const textareaClass =
+  'flex min-h-[160px] w-full rounded-md border border-[#2a3040] bg-[#1a1e28] px-3 py-2 font-mono text-xs text-[#eef0f6] shadow-xs outline-none placeholder:text-[#9aa3b5] focus-visible:border-[#16a34a] focus-visible:ring-[3px] focus-visible:ring-[#16a34a]/50';
+
+const SYNC_HISTORY_PAGE_SIZE = 8;
+const SYNC_RUN_ROW_PAGE_SIZE = 20;
+
 const KINDS: LarkDataSourceKind[] = ['BASE', 'SHEET'];
-const PURPOSES: LarkDataSourcePurpose[] = ['ATTENDANCE', 'PAYROLL', 'PENALTY', 'EMPLOYEE', 'GENERIC'];
+const PURPOSES: LarkDataSourcePurpose[] = [
+  'ATTENDANCE',
+  'PAYROLL',
+  'PENALTY',
+  'EMPLOYEE',
+  'POSITION',
+  'GENERIC',
+];
+
+function isProfileLarkSource(purpose: LarkDataSourcePurpose) {
+  return purpose === 'EMPLOYEE' || purpose === 'POSITION';
+}
 interface SourceForm {
   id?: string;
   name: string;
@@ -236,7 +266,7 @@ function toPayload(form: SourceForm) {
     range: form.range.trim() || undefined,
     fieldMap: Object.keys(fieldMap).length > 0 ? fieldMap : undefined,
     defaultPayItemTypeCode:
-      form.purpose === 'EMPLOYEE' ? null : form.defaultPayItemTypeCode.trim() || null,
+      isProfileLarkSource(form.purpose) ? null : form.defaultPayItemTypeCode.trim() || null,
     syncApplyTerminated: form.purpose === 'EMPLOYEE' ? form.syncApplyTerminated : false,
   };
 }
@@ -246,7 +276,7 @@ function isLarkBindableType(type: PayItemType) {
 
 /** Nguon Base khong phai roster NV — can map cot ma NV + so tien/gio de tinh luong. */
 function isMoneyLarkSource(form: Pick<SourceForm, 'kind' | 'purpose'>) {
-  return form.kind === 'BASE' && form.purpose !== 'EMPLOYEE';
+  return form.kind === 'BASE' && !isProfileLarkSource(form.purpose);
 }
 
 function applySuggestedFieldMap(form: SourceForm, suggested?: Record<string, string> | null): SourceForm {
@@ -294,8 +324,6 @@ interface AppSettingsForm {
   baseUrl: string;
   appId: string;
   appSecret: string;
-  employeeSyncIntervalMinutes: number;
-  payItemSyncIntervalMinutes: number;
 }
 
 function appSettingsFromApi(settings: LarkAppSettings): AppSettingsForm {
@@ -304,9 +332,71 @@ function appSettingsFromApi(settings: LarkAppSettings): AppSettingsForm {
     baseUrl: settings.baseUrl || 'https://open.larksuite.com',
     appId: settings.appId ?? '',
     appSecret: '',
-    employeeSyncIntervalMinutes: settings.employeeSyncIntervalMinutes ?? 15,
-    payItemSyncIntervalMinutes: settings.payItemSyncIntervalMinutes ?? 30,
   };
+}
+
+function SyncIntervalCell({
+  row,
+  fallbackMinutes,
+  disabled,
+  onSave,
+}: {
+  row: LarkDataSource;
+  fallbackMinutes: number;
+  disabled: boolean;
+  onSave: (id: string, minutes: number | null) => void;
+}) {
+  const { t } = useTranslation();
+  const saved = row.syncIntervalMinutes == null ? '' : String(row.syncIntervalMinutes);
+  const [value, setValue] = useState(saved);
+  const focusedRef = useRef(false);
+
+  useEffect(() => {
+    if (!focusedRef.current) setValue(saved);
+  }, [saved]);
+
+  const hint = t('larkSources.syncIntervalCellHint', { minutes: fallbackMinutes });
+  const last =
+    row.lastAutoSyncAt != null
+      ? t('larkSources.syncIntervalLast', { time: formatDate(row.lastAutoSyncAt) })
+      : '';
+
+  return (
+    <Input
+      type="number"
+      inputMode="numeric"
+      min={0}
+      max={1440}
+      step={1}
+      className="h-8 w-[4.75rem] px-2 text-center text-xs"
+      placeholder={String(fallbackMinutes)}
+      value={value}
+      disabled={disabled}
+      title={last ? `${hint} ${last}` : hint}
+      aria-label={t('larkSources.syncIntervalColumn')}
+      onClick={(event) => event.stopPropagation()}
+      onKeyDown={(event) => event.stopPropagation()}
+      onFocus={() => {
+        focusedRef.current = true;
+      }}
+      onChange={(event) => setValue(event.target.value)}
+      onBlur={() => {
+        focusedRef.current = false;
+        const trimmed = value.trim();
+        if (trimmed !== '' && !Number.isFinite(Number(trimmed))) {
+          setValue(saved);
+          return;
+        }
+        const next = trimmed === '' ? null : Math.min(1440, Math.max(0, Math.trunc(Number(trimmed))));
+        if (next === (row.syncIntervalMinutes ?? null)) {
+          setValue(saved);
+          return;
+        }
+        setValue(next == null ? '' : String(next));
+        onSave(row.id, next);
+      }}
+    />
+  );
 }
 
 export function LarkDataSourcesPage() {
@@ -320,9 +410,18 @@ export function LarkDataSourcesPage() {
   const [preview, setPreview] = useState<LarkPreviewResult | null>(null);
   const [pendingDelete, setPendingDelete] = useState<LarkDataSource | null>(null);
   const [appForm, setAppForm] = useState<AppSettingsForm | null>(null);
+  const [appOpen, setAppOpen] = useState(false);
   const [syncResult, setSyncResult] = useState<LarkPayItemSyncResult | null>(null);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [runOutcomeFilter, setRunOutcomeFilter] = useState('');
+  const [historyPage, setHistoryPage] = useState(1);
+  const [runDetailPage, setRunDetailPage] = useState(1);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importJson, setImportJson] = useState('');
+  const [importPayload, setImportPayload] = useState<LarkDataSourceExportPayload | null>(null);
+  const [importError, setImportError] = useState('');
+  const [updateExisting, setUpdateExisting] = useState(true);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   const list = useQuery({
     queryKey: ['lark-data-sources'],
@@ -346,12 +445,12 @@ export function LarkDataSourcesPage() {
   });
 
   const syncRunDetail = useQuery({
-    queryKey: ['lark-pay-item-sync-run', selectedRunId, runOutcomeFilter],
+    queryKey: ['lark-pay-item-sync-run', selectedRunId, runOutcomeFilter, runDetailPage],
     queryFn: () =>
       fetchLarkPayItemSyncRun(selectedRunId!, {
         outcome: runOutcomeFilter || undefined,
-        page: 1,
-        pageSize: 100,
+        page: runDetailPage,
+        pageSize: SYNC_RUN_ROW_PAGE_SIZE,
       }),
     enabled: Boolean(selectedRunId) && canReadPayItems,
   });
@@ -428,8 +527,21 @@ export function LarkDataSourcesPage() {
       const body = toPayload(form);
       // PATCH UpdateLarkDataSourceDto khong cho `kind` — chi gui khi tao moi.
       if (form.id) {
-        const { kind: _kind, ...updateBody } = body;
-        return updateLarkDataSource(form.id, updateBody);
+        return updateLarkDataSource(form.id, {
+          name: body.name,
+          purpose: body.purpose,
+          enabled: body.enabled,
+          sourceUrl: body.sourceUrl,
+          appToken: body.appToken,
+          tableId: body.tableId,
+          viewId: body.viewId,
+          spreadsheetToken: body.spreadsheetToken,
+          sheetId: body.sheetId,
+          range: body.range,
+          fieldMap: body.fieldMap,
+          defaultPayItemTypeCode: body.defaultPayItemTypeCode,
+          syncApplyTerminated: body.syncApplyTerminated,
+        });
       }
       return createLarkDataSource(body);
     },
@@ -489,6 +601,16 @@ export function LarkDataSourcesPage() {
     onError: (error) => toast.error(getApiErrorMessage(error)),
   });
 
+  const intervalMutation = useMutation({
+    mutationFn: ({ id, syncIntervalMinutes }: { id: string; syncIntervalMinutes: number | null }) =>
+      updateLarkDataSource(id, { syncIntervalMinutes }),
+    onSuccess: () => {
+      toast.success(t('larkSources.syncIntervalSaved'));
+      invalidate();
+    },
+    onError: (error) => toast.error(getApiErrorMessage(error)),
+  });
+
   const saveAppMutation = useMutation({
     mutationFn: () => {
       if (!syncedAppForm) throw new Error('missing app form');
@@ -497,8 +619,6 @@ export function LarkDataSourcesPage() {
         baseUrl: syncedAppForm.baseUrl.trim() || undefined,
         appId: syncedAppForm.appId.trim() || undefined,
         appSecret: syncedAppForm.appSecret.trim() || undefined,
-        employeeSyncIntervalMinutes: syncedAppForm.employeeSyncIntervalMinutes,
-        payItemSyncIntervalMinutes: syncedAppForm.payItemSyncIntervalMinutes,
       });
     },
     onSuccess: (result) => {
@@ -664,6 +784,22 @@ export function LarkDataSourcesPage() {
         ),
       },
       {
+        key: 'syncInterval',
+        header: t('larkSources.syncIntervalColumn'),
+        render: (row) => (
+          <SyncIntervalCell
+            row={row}
+            fallbackMinutes={
+              row.purpose === 'EMPLOYEE'
+                ? (appSettings.data?.employeeSyncIntervalMinutes ?? 15)
+                : (appSettings.data?.payItemSyncIntervalMinutes ?? 30)
+            }
+            disabled={!canWrite}
+            onSave={(id, minutes) => intervalMutation.mutate({ id, syncIntervalMinutes: minutes })}
+          />
+        ),
+      },
+      {
         key: 'lastTest',
         header: t('larkSources.lastTest'),
         render: (row) =>
@@ -747,8 +883,11 @@ export function LarkDataSourcesPage() {
       },
     ],
     [
+      appSettings.data?.employeeSyncIntervalMinutes,
+      appSettings.data?.payItemSyncIntervalMinutes,
       canSyncPayItems,
       canWrite,
+      intervalMutation,
       previewMutation,
       syncSourceMutation,
       t,
@@ -756,6 +895,100 @@ export function LarkDataSourcesPage() {
       toggleEnabledMutation,
     ],
   );
+
+  const sources = list.data?.items ?? [];
+
+  const resetImport = () => {
+    setImportJson('');
+    setImportPayload(null);
+    setImportError('');
+    setUpdateExisting(true);
+  };
+
+  const applyImportText = (text: string) => {
+    setImportJson(text);
+    setImportError('');
+    if (!text.trim()) {
+      setImportPayload(null);
+      return;
+    }
+    try {
+      setImportPayload(parseLarkDataSourcesExport(text));
+    } catch {
+      setImportPayload(null);
+      setImportError(t('larkSources.importInvalid'));
+    }
+  };
+
+  const importSave = useMutation({
+    mutationFn: async () => {
+      if (!importPayload) throw new Error('NO_PAYLOAD');
+      const existingByCode = new Map(sources.map((row) => [row.code.toUpperCase(), row]));
+      let created = 0;
+      let updated = 0;
+      let skipped = 0;
+      for (const row of importPayload.sources) {
+        const existing = row.code ? existingByCode.get(row.code) : undefined;
+        if (existing) {
+          if (!updateExisting) {
+            skipped += 1;
+            continue;
+          }
+          if (existing.kind !== row.kind) {
+            throw new Error(
+              t('larkSources.importKindMismatch', { code: existing.code, kind: existing.kind }),
+            );
+          }
+          await updateLarkDataSource(existing.id, toUpdateBody(row));
+          updated += 1;
+          continue;
+        }
+        const createdSource = await createLarkDataSource(toCreateBody(row));
+        existingByCode.set(createdSource.code.toUpperCase(), createdSource);
+        created += 1;
+      }
+      return { created, updated, skipped };
+    },
+    onSuccess: (result) => {
+      toast.success(
+        t('larkSources.importResult', {
+          created: result.created,
+          updated: result.updated,
+          skipped: result.skipped,
+        }),
+      );
+      setImportOpen(false);
+      resetImport();
+      invalidate();
+    },
+    onError: (error) => toast.error(getApiErrorMessage(error)),
+  });
+
+  const handleExportDownload = () => {
+    if (sources.length === 0) {
+      toast.error(t('larkSources.exportEmpty'));
+      return;
+    }
+    downloadLarkDataSourcesExport(sources);
+    toast.success(t('larkSources.exported'));
+  };
+
+  const handleExportCopy = async () => {
+    if (sources.length === 0) {
+      toast.error(t('larkSources.exportEmpty'));
+      return;
+    }
+    try {
+      await copyText(serializeLarkDataSourcesExport(sources));
+      toast.success(t('larkSources.copied'));
+    } catch {
+      toast.error(t('larkSources.copyFailed'));
+    }
+  };
+
+  const historyItems = syncRuns.data?.items ?? [];
+  const historyPageCount = Math.max(1, Math.ceil(historyItems.length / SYNC_HISTORY_PAGE_SIZE));
+  const safeHistoryPage = Math.min(historyPage, historyPageCount);
 
   const bot = list.data?.bot;
   const tables = inspect?.tables ?? [];
@@ -769,20 +1002,52 @@ export function LarkDataSourcesPage() {
         title={t('larkSources.title')}
         description={t('larkSources.description')}
         actions={
-          canWrite ? (
+          <div className="flex items-center gap-1">
             <Button
-              variant="create"
-              size="icon"
-              title={t('larkSources.create')}
-              aria-label={t('larkSources.create')}
+              variant="outline"
+              size="sm"
               onClick={() => {
-                setForm(emptyForm());
-                setInspect(null);
+                setAppForm(null);
+                setAppOpen(true);
               }}
             >
-              <Plus className="h-4 w-4" />
+              <Settings className="h-3.5 w-3.5" />
+              {t('larkSources.appConfigure')}
             </Button>
-          ) : null
+            <IconActionButton label={t('larkSources.copyJson')} onClick={() => void handleExportCopy()}>
+              <ClipboardCopy className="h-4 w-4" />
+            </IconActionButton>
+            <IconActionButton label={t('larkSources.exportJson')} onClick={handleExportDownload}>
+              <Download className="h-4 w-4" />
+            </IconActionButton>
+            {canWrite ? (
+              <IconActionButton
+                label={t('larkSources.importJson')}
+                onClick={() => {
+                  resetImport();
+                  setImportOpen(true);
+                }}
+              >
+                <FileUp className="h-4 w-4" />
+              </IconActionButton>
+            ) : null}
+            {canWrite ? (
+              <HoverTip label={t('larkSources.create')}>
+                <Button
+                  variant="create"
+                  size="icon"
+                  aria-label={t('larkSources.create')}
+                  className="ml-1"
+                  onClick={() => {
+                    setForm(emptyForm());
+                    setInspect(null);
+                  }}
+                >
+                  <Plus className="h-4 w-4" />
+                </Button>
+              </HoverTip>
+            ) : null}
+          </div>
         }
       />
 
@@ -807,152 +1072,6 @@ export function LarkDataSourcesPage() {
         </p>
       </div>
 
-      <div className={cn(cardClass, 'mb-4 space-y-3 p-3')}>
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="min-w-0 space-y-0.5">
-            <p className="text-sm font-medium">{t('larkSources.appTitle')}</p>
-            <p className={cn('text-xs', textSubtle)}>{t('larkSources.appHint')}</p>
-          </div>
-          {canWrite && syncedAppForm ? (
-            <div className="flex items-center gap-0.5">
-              <IconActionButton
-                label={t('common.save')}
-                tone="primary"
-                disabled={saveAppMutation.isPending}
-                onClick={() => saveAppMutation.mutate()}
-              >
-                <Save className="h-3.5 w-3.5" />
-              </IconActionButton>
-              <IconActionButton
-                label={t('larkSources.appTest')}
-                disabled={testAppMutation.isPending}
-                onClick={() => testAppMutation.mutate()}
-              >
-                <PlugZap className="h-4 w-4" />
-              </IconActionButton>
-            </div>
-          ) : null}
-        </div>
-
-        {syncedAppForm ? (
-          <div className="space-y-3">
-            <label className="flex items-center gap-2 text-xs">
-              <Switch
-                size="sm"
-                checked={syncedAppForm.enabled}
-                disabled={!canWrite}
-                onCheckedChange={(checked) =>
-                  setAppForm({ ...syncedAppForm, enabled: checked })
-                }
-              />
-              {t('larkSources.appEnabled')}
-            </label>
-            <div className="grid gap-2 sm:grid-cols-3">
-              <Field label={t('larkSources.appBaseUrl')}>
-                <Input
-                  value={syncedAppForm.baseUrl}
-                  disabled={!canWrite}
-                  placeholder="https://open.larksuite.com"
-                  onChange={(event) =>
-                    setAppForm({ ...syncedAppForm, baseUrl: event.target.value })
-                  }
-                />
-              </Field>
-              <Field label={t('larkSources.appId')}>
-                <Input
-                  value={syncedAppForm.appId}
-                  disabled={!canWrite}
-                  autoComplete="off"
-                  onChange={(event) =>
-                    setAppForm({ ...syncedAppForm, appId: event.target.value })
-                  }
-                />
-              </Field>
-              <Field label={t('larkSources.appSecret')}>
-                <Input
-                  type="password"
-                  value={syncedAppForm.appSecret}
-                  disabled={!canWrite}
-                  autoComplete="new-password"
-                  placeholder={
-                    appSettings.data?.appSecretConfigured
-                      ? t('larkSources.appSecretConfigured')
-                      : t('larkSources.appSecretPlaceholder')
-                  }
-                  onChange={(event) =>
-                    setAppForm({ ...syncedAppForm, appSecret: event.target.value })
-                  }
-                />
-              </Field>
-            </div>
-            <div className="grid gap-2 sm:grid-cols-2">
-              <Field label={t('larkSources.employeeSyncInterval')}>
-                <Input
-                  type="number"
-                  min={0}
-                  max={1440}
-                  value={syncedAppForm.employeeSyncIntervalMinutes}
-                  disabled={!canWrite}
-                  onChange={(event) =>
-                    setAppForm({
-                      ...syncedAppForm,
-                      employeeSyncIntervalMinutes: Math.max(
-                        0,
-                        Math.min(1440, Number(event.target.value) || 0),
-                      ),
-                    })
-                  }
-                />
-                <p className={cn('text-[11px]', textSubtle)}>
-                  {t('larkSources.syncIntervalHint', {
-                    source: t(
-                      `larkSources.intervalSource.${appSettings.data?.employeeSyncIntervalSource ?? 'env'}`,
-                    ),
-                  })}
-                </p>
-              </Field>
-              <Field label={t('larkSources.payItemSyncInterval')}>
-                <Input
-                  type="number"
-                  min={0}
-                  max={1440}
-                  value={syncedAppForm.payItemSyncIntervalMinutes}
-                  disabled={!canWrite}
-                  onChange={(event) =>
-                    setAppForm({
-                      ...syncedAppForm,
-                      payItemSyncIntervalMinutes: Math.max(
-                        0,
-                        Math.min(1440, Number(event.target.value) || 0),
-                      ),
-                    })
-                  }
-                />
-                <p className={cn('text-[11px]', textSubtle)}>
-                  {t('larkSources.syncIntervalHint', {
-                    source: t(
-                      `larkSources.intervalSource.${appSettings.data?.payItemSyncIntervalSource ?? 'env'}`,
-                    ),
-                  })}
-                </p>
-              </Field>
-            </div>
-          </div>
-        ) : appSettings.isLoading ? (
-          <p className={cn('text-sm', textSubtle)}>{t('common.loading')}</p>
-        ) : null}
-
-        <p className={cn('border-t border-[#2a3040] pt-2 text-xs', textSubtle)}>
-          {bot?.configured
-            ? t('larkSources.botStatusOn', {
-                source: t(`larkSources.credentialSource.${bot.source ?? 'none'}`),
-                url: bot.baseUrl,
-                appId: bot.appId || '—',
-              })
-            : t('larkSources.botMissing')}
-        </p>
-      </div>
-
       <DataTable
         columns={columns}
         data={list.data?.items ?? []}
@@ -968,16 +1087,113 @@ export function LarkDataSourcesPage() {
           </div>
           <DataTable
             columns={syncRunColumns}
-            data={syncRuns.data?.items ?? []}
+            data={historyItems.slice(
+              (safeHistoryPage - 1) * SYNC_HISTORY_PAGE_SIZE,
+              safeHistoryPage * SYNC_HISTORY_PAGE_SIZE,
+            )}
             loading={syncRuns.isLoading}
             emptyMessage={t('larkSources.syncHistoryEmpty')}
+            pagination={
+              historyItems.length > SYNC_HISTORY_PAGE_SIZE
+                ? {
+                    page: safeHistoryPage,
+                    pageSize: SYNC_HISTORY_PAGE_SIZE,
+                    total: historyItems.length,
+                    onPageChange: setHistoryPage,
+                  }
+                : undefined
+            }
             onRowClick={(row) => {
               setRunOutcomeFilter('');
+              setRunDetailPage(1);
               setSelectedRunId(row.id);
             }}
           />
         </div>
       ) : null}
+
+      <Dialog
+        open={appOpen}
+        onClose={() => {
+          setAppOpen(false);
+          setAppForm(null);
+        }}
+        title={t('larkSources.appTitle')}
+        footer={
+          canWrite && syncedAppForm ? (
+            <div className="flex w-full flex-wrap items-center justify-end gap-2">
+              <Button
+                variant="outline"
+                disabled={testAppMutation.isPending}
+                onClick={() => testAppMutation.mutate()}
+              >
+                <PlugZap className="h-4 w-4" />
+                {t('larkSources.appTest')}
+              </Button>
+              <Button disabled={saveAppMutation.isPending} onClick={() => saveAppMutation.mutate()}>
+                <Save className="h-4 w-4" />
+                {t('common.save')}
+              </Button>
+            </div>
+          ) : null
+        }
+      >
+        {syncedAppForm ? (
+          <div className="space-y-4">
+            <p className={cn('text-xs', textSubtle)}>{t('larkSources.appHint')}</p>
+            <label className="flex items-center gap-2 text-sm">
+              <Switch
+                size="sm"
+                checked={syncedAppForm.enabled}
+                disabled={!canWrite}
+                onCheckedChange={(checked) => setAppForm({ ...syncedAppForm, enabled: checked })}
+              />
+              {t('larkSources.appEnabled')}
+            </label>
+            <Field label={t('larkSources.appBaseUrl')}>
+              <Input
+                value={syncedAppForm.baseUrl}
+                disabled={!canWrite}
+                placeholder="https://open.larksuite.com"
+                onChange={(event) => setAppForm({ ...syncedAppForm, baseUrl: event.target.value })}
+              />
+            </Field>
+            <Field label={t('larkSources.appId')}>
+              <Input
+                value={syncedAppForm.appId}
+                disabled={!canWrite}
+                autoComplete="off"
+                onChange={(event) => setAppForm({ ...syncedAppForm, appId: event.target.value })}
+              />
+            </Field>
+            <Field label={t('larkSources.appSecret')}>
+              <Input
+                type="password"
+                value={syncedAppForm.appSecret}
+                disabled={!canWrite}
+                autoComplete="new-password"
+                placeholder={
+                  appSettings.data?.appSecretConfigured
+                    ? t('larkSources.appSecretConfigured')
+                    : t('larkSources.appSecretPlaceholder')
+                }
+                onChange={(event) => setAppForm({ ...syncedAppForm, appSecret: event.target.value })}
+              />
+            </Field>
+            <p className={cn('text-xs', textSubtle)}>
+              {bot?.configured
+                ? t('larkSources.botStatusOn', {
+                    source: t(`larkSources.credentialSource.${bot.source ?? 'none'}`),
+                    url: bot.baseUrl,
+                    appId: bot.appId || '—',
+                  })
+                : t('larkSources.botMissing')}
+            </p>
+          </div>
+        ) : (
+          <p className={cn('text-sm', textSubtle)}>{t('common.loading')}</p>
+        )}
+      </Dialog>
 
       <Dialog
         open={Boolean(form)}
@@ -1043,7 +1259,7 @@ export function LarkDataSourcesPage() {
                 </Select>
               </Field>
             </div>
-            {form.kind === 'BASE' && form.purpose !== 'EMPLOYEE' ? (
+            {form.kind === 'BASE' && !isProfileLarkSource(form.purpose) ? (
               <Field label={t('larkSources.payItemType')}>
                 <Select
                   value={form.defaultPayItemTypeCode}
@@ -1233,6 +1449,14 @@ export function LarkDataSourcesPage() {
                           onChange={(value) => setForm({ ...form, raiseMaxField: value })}
                         />
                       </Field>
+                      <Field label={t('larkSources.fieldMap.currency')}>
+                        <FieldMapInput
+                          value={form.currencyField}
+                          names={fieldNames}
+                          placeholder={t('larkSources.currencyPlaceholder')}
+                          onChange={(value) => setForm({ ...form, currencyField: value })}
+                        />
+                      </Field>
                     </>
                   ) : isOvertimePayItemTypeCode(form.defaultPayItemTypeCode) ? (
                     (
@@ -1304,6 +1528,13 @@ export function LarkDataSourcesPage() {
                 ) : isBonusPayItemTypeCode(form.defaultPayItemTypeCode) ? (
                   <p className={cn('text-xs', textSubtle)}>{t('larkSources.bonusMapHint')}</p>
                 ) : null}
+              </div>
+            ) : form.purpose === 'POSITION' ? (
+              <div className="space-y-3 rounded-lg border border-[#2a3040] bg-[#1a1e28]/50 p-3">
+                <div className="space-y-1">
+                  <p className="text-sm font-medium text-[#e8eaed]">{t('larkSources.positionMapTitle')}</p>
+                  <p className={cn('text-xs', textSubtle)}>{t('larkSources.positionMapHint')}</p>
+                </div>
               </div>
             ) : form.purpose === 'EMPLOYEE' ? (
               <div className="space-y-3 rounded-lg border border-[#2a3040] bg-[#1a1e28]/50 p-3">
@@ -1454,7 +1685,10 @@ export function LarkDataSourcesPage() {
               <Label>{t('larkSources.syncRowOutcome')}</Label>
               <Select
                 value={runOutcomeFilter}
-                onChange={(event) => setRunOutcomeFilter(event.target.value)}
+                onChange={(event) => {
+                  setRunDetailPage(1);
+                  setRunOutcomeFilter(event.target.value);
+                }}
               >
                 <option value="">{t('common.all')}</option>
                 {(['created', 'updated', 'unchanged', 'skipped', 'error'] as PayItemLarkSyncRowOutcome[]).map(
@@ -1472,6 +1706,16 @@ export function LarkDataSourcesPage() {
               loading={syncRunDetail.isLoading}
               emptyMessage={t('common.noData')}
               count={syncRunDetail.data.rows.total}
+              pagination={
+                syncRunDetail.data.rows.total > SYNC_RUN_ROW_PAGE_SIZE
+                  ? {
+                      page: syncRunDetail.data.rows.page,
+                      pageSize: syncRunDetail.data.rows.pageSize,
+                      total: syncRunDetail.data.rows.total,
+                      onPageChange: setRunDetailPage,
+                    }
+                  : undefined
+              }
             />
           </div>
         ) : (
@@ -1497,6 +1741,63 @@ export function LarkDataSourcesPage() {
         }
       >
         <p className="text-sm">{t('larkSources.confirmDeleteDescription', { name: pendingDelete?.name ?? '' })}</p>
+      </Dialog>
+
+      <Dialog
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        title={t('larkSources.importJson')}
+        className="max-w-2xl"
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setImportOpen(false)}>
+              {t('common.cancel')}
+            </Button>
+            <Button onClick={() => importSave.mutate()} disabled={!importPayload || importSave.isPending}>
+              {t('larkSources.importSubmit')}
+            </Button>
+          </>
+        }
+      >
+        <div className="grid gap-3">
+          <p className={`text-sm ${textSubtle}`}>{t('larkSources.importHint')}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" onClick={() => fileRef.current?.click()}>
+              {t('larkSources.pickFile')}
+            </Button>
+            <input
+              ref={fileRef}
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (file) void file.text().then(applyImportText);
+                event.target.value = '';
+              }}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label>{t('larkSources.pasteJson')}</Label>
+            <textarea
+              className={textareaClass}
+              value={importJson}
+              placeholder='{"version":1,"kind":"lark-data-sources","sources":[...]}'
+              onChange={(event) => applyImportText(event.target.value)}
+            />
+            {importError ? <p className="text-[12px] text-[#f87171]">{importError}</p> : null}
+            {importPayload ? (
+              <p className={`text-[12px] ${textSubtle}`}>
+                {t('larkSources.importPreview', { count: importPayload.sources.length })}
+              </p>
+            ) : null}
+          </div>
+          <label className="flex items-center gap-2 text-sm">
+            <Switch checked={updateExisting} onCheckedChange={setUpdateExisting} />
+            {t('larkSources.updateExisting')}
+          </label>
+          <p className={`text-[11px] ${textSubtle}`}>{t('larkSources.updateExistingHint')}</p>
+        </div>
       </Dialog>
     </PageContainer>
   );

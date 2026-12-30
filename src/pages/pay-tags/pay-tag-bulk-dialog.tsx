@@ -23,6 +23,7 @@ const STATUS_TONE: Record<PayTagBulkStatus, string> = {
   DUPLICATE_IN_LIST: 'text-[#fbbf24]',
   MISSING_ANCHOR: 'text-[#f87171]',
   INVALID_ANCHOR: 'text-[#f87171]',
+  INVALID_YEAR_END: 'text-[#f87171]',
 };
 
 const STATUS_ORDER: PayTagBulkStatus[] = [
@@ -33,6 +34,7 @@ const STATUS_ORDER: PayTagBulkStatus[] = [
   'DUPLICATE_IN_LIST',
   'MISSING_ANCHOR',
   'INVALID_ANCHOR',
+  'INVALID_YEAR_END',
 ];
 
 export function PayTagBulkDialog({ tag, onClose }: { tag: PayTag | null; onClose: () => void }) {

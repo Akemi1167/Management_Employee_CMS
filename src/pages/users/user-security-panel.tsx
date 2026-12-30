@@ -8,6 +8,7 @@ import { Copy, KeyRound, ScrollText, ShieldCheck } from 'lucide-react';
 import { DataTable, type Column } from '@/components/shared/data-table';
 import { StatusBadge } from '@/components/shared/status-badge';
 import { StepUpDialog } from '@/components/shared/step-up-dialog';
+import { HoverTip } from '@/components/shared/icon-action';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -388,19 +389,22 @@ export function UserSecurityPanel({
               <code className="min-w-0 flex-1 break-all rounded-lg border border-[#2a3040] bg-[#1a1e28] px-3 py-2 text-sm">
                 {enrollment?.secret}
               </code>
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                onClick={() => {
-                  if (!enrollment) return;
-                  void navigator.clipboard.writeText(enrollment.secret).then(() => {
-                    toast.success(t('users.mfaCopied'));
-                  });
-                }}
-              >
-                <Copy className="h-4 w-4" />
-              </Button>
+              <HoverTip label={t('users.mfaCopy')}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  aria-label={t('users.mfaCopy')}
+                  onClick={() => {
+                    if (!enrollment) return;
+                    void navigator.clipboard.writeText(enrollment.secret).then(() => {
+                      toast.success(t('users.mfaCopied'));
+                    });
+                  }}
+                >
+                  <Copy className="h-4 w-4" />
+                </Button>
+              </HoverTip>
             </div>
           </div>
         </div>

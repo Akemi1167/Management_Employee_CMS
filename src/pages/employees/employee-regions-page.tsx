@@ -79,6 +79,7 @@ export function EmployeeRegionsPage() {
         pageSize: PAGE_SIZE,
         regionCode: unassigned ? undefined : activeRegion,
         unassignedRegion: unassigned || undefined,
+        excludeTerminated: true,
       }),
   });
 

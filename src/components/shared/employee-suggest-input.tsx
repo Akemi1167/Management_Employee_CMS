@@ -191,6 +191,7 @@ export function EmployeeSuggestInput({
                   </span>
                   <span className="shrink-0 text-xs text-[#9aa3b5]">
                     {highlight(employee.employeeCode, debounced)}
+                    {employee.employmentStatus === 'TERMINATED' ? ` · ${t('employment.TERMINATED')}` : ''}
                   </span>
                 </button>
               </li>

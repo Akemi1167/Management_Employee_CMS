@@ -1,565 +1,254 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Building2, Copy, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { PageContainer } from '@/components/layout/page-container';
 import { PageHeader } from '@/components/layout/page-header';
-import { DataTable, type Column } from '@/components/shared/data-table';
+import { CreateButton } from '@/components/shared/create-button';
+import { IconActionButton } from '@/components/shared/icon-action';
 import { StepUpDialog } from '@/components/shared/step-up-dialog';
+import { TablePagination } from '@/components/shared/table-pagination';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import { PERMISSION } from '@/constants/api-endpoints';
-import { cardClass, textSubtle } from '@/constants/theme';
-import { getApiErrorMessage, moneyText } from '@/lib/api-client';
-import {
-  computePayTagPayroll,
-  indexToPeriod,
-  payTagEvents,
-  periodToIndex,
-  type ScheduleTag,
-} from '@/lib/pay-tag-schedule';
+import { cardClass, textBody, textSubtle } from '@/constants/theme';
+import { getApiErrorCode, getApiErrorMessage, moneyText } from '@/lib/api-client';
 import { createPayTag, deletePayTag, fetchPayTags, updatePayTag, type PayTagInput } from '@/services/pay-tag.service';
-import { PayTagBulkDialog } from '@/pages/pay-tags/pay-tag-bulk-dialog';
 import { useAuthStore } from '@/stores/auth-store';
-import type { PayTag, PayTagCadence, PayTagKind, PayTagSettlement } from '@/types/api';
+import type { PayTag } from '@/types/api';
+import { anchorType } from './assignment-model';
+import { fold, groups, isYearEndType, tagType, types, yearEndTypes } from './tag-builder-model';
+import { TagTypeIcon } from './tag-builder-type-icon';
+import { TagWizard, type Editor } from './tag-builder-wizard';
 
-interface InstallmentDraft {
-  monthsAfterAnchor: string;
-  amount: string;
-}
-
-interface TagForm {
-  name: string;
-  description: string;
-  amount: string;
-  kind: PayTagKind;
-  cadence: PayTagCadence;
-  settlement: PayTagSettlement;
-  applyCutoff: boolean;
-  startAfterMonths: string;
-  halfIfAfterCutoff: boolean;
-  installments: InstallmentDraft[];
-}
-
-const RELOCATION_SPLIT: InstallmentDraft[] = [
-  { monthsAfterAnchor: '1', amount: '' },
-  { monthsAfterAnchor: '4', amount: '' },
-];
-
-const EMPTY: TagForm = {
-  name: '',
-  description: '',
-  amount: '',
-  kind: 'TEMPORARY',
-  cadence: 'MONTHLY',
-  settlement: 'STANDARD',
-  applyCutoff: true,
-  startAfterMonths: '0',
-  halfIfAfterCutoff: false,
-  installments: RELOCATION_SPLIT,
-};
-
-const MONEY = /^\d{1,15}(\.\d{1,4})?$/;
-
-function toPayload(form: TagForm): PayTagInput | null {
-  if (!form.name.trim()) return null;
-  const startAfterMonths = Number(form.startAfterMonths);
-  if (form.cadence !== 'INSTALLMENTS') {
-    if (!MONEY.test(form.amount.trim())) return null;
-    if (form.cadence === 'MONTHLY' && form.settlement !== 'MEAL') {
-      if (!Number.isInteger(startAfterMonths) || startAfterMonths < 0 || startAfterMonths > 120) return null;
-    }
-    return {
-      name: form.name.trim(),
-      description: form.description.trim(),
-      amount: form.amount.trim(),
-      kind: form.kind,
-      cadence: form.cadence,
-      settlement: form.cadence === 'MONTHLY' ? form.settlement : 'STANDARD',
-      applyCutoff: form.applyCutoff,
-      startAfterMonths: form.cadence === 'MONTHLY' && form.settlement !== 'MEAL' ? startAfterMonths : 0,
-      halfIfAfterCutoff: form.cadence === 'ONCE' && form.halfIfAfterCutoff,
-    };
-  }
-  const installments = form.installments.map((row) => ({
-    monthsAfterAnchor: Number(row.monthsAfterAnchor),
-    amount: row.amount.trim(),
-  }));
-  if (
-    installments.length === 0 ||
-    installments.some(
-      (row) => !Number.isInteger(row.monthsAfterAnchor) || row.monthsAfterAnchor < 0 || !MONEY.test(row.amount),
-    )
-  ) {
-    return null;
-  }
-  return {
-    name: form.name.trim(),
-    description: form.description.trim(),
-    kind: 'TEMPORARY',
-    cadence: 'INSTALLMENTS',
-    settlement: 'STANDARD',
-    applyCutoff: form.applyCutoff,
-    startAfterMonths: 0,
-    halfIfAfterCutoff: false,
-    installments,
-  };
-}
+type Write = { action: 'delete'; id: string } | { action: 'save'; id?: string; body: PayTagInput };
+const pageSize = 12;
+const queryKey = ['pay-tags'];
 
 export function PayTagsPage() {
   const { t } = useTranslation();
-  const queryClient = useQueryClient();
+  const client = useQueryClient();
   const canUpdate = useAuthStore((s) => s.hasPermission(PERMISSION.EMPLOYEE_UPDATE));
-  const tags = useQuery({ queryKey: ['pay-tags'], queryFn: fetchPayTags });
-  const [form, setForm] = useState<TagForm>(EMPTY);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [bulkTag, setBulkTag] = useState<PayTag | null>(null);
-  const [stepUp, setStepUp] = useState<null | { action: string; retry: () => void }>(null);
+  const tags = useQuery({ queryKey, queryFn: fetchPayTags });
+  const catalog = tags.data?.items ?? [];
+  const catalogReady = tags.isSuccess && !tags.isFetching;
+  const [editor, setEditor] = useState<Editor | null>(null);
+  const [deleting, setDeleting] = useState<PayTag | null>(null);
+  const [retry, setRetry] = useState<Write | null>(null);
+  const [query, setQuery] = useState('');
+  const [group, setGroup] = useState('');
+  const [type, setType] = useState('');
+  const [page, setPage] = useState(1);
 
-  const save = useMutation({
-    mutationFn: () => {
-      const body = toPayload(form);
-      if (!body) throw new Error(t('payTags.installmentHint'));
-      return editingId ? updatePayTag(editingId, body) : createPayTag(body);
+  function resetFilters() {
+    setQuery('');
+    setGroup('');
+    setType('');
+    setPage(1);
+  }
+
+  const write = useMutation({
+    mutationFn: async (request: Write) => {
+      if (request.action === 'delete') await deletePayTag(request.id);
+      else if (request.id) await updatePayTag(request.id, request.body);
+      else await createPayTag(request.body);
     },
-    onSuccess: () => {
-      setForm(EMPTY);
-      setEditingId(null);
-      toast.success(t('payTags.saved'));
-      void queryClient.invalidateQueries({ queryKey: ['pay-tags'] });
+    onSuccess: (_, request) => {
+      if (request.action === 'save') {
+        setEditor(null);
+        resetFilters();
+        toast.success(t('payTags.saved'));
+      } else {
+        setDeleting(null);
+        toast.success(t('payTags.deleted'));
+      }
+      void client.invalidateQueries({ queryKey });
     },
-    onError: (error) =>
-      runOrStepUp(error, () =>
-        setStepUp({ action: 'pay-tag:write', retry: () => save.mutate() }),
-      ),
+    onError: (error, request) => {
+      const message = getApiErrorMessage(error);
+      if (getApiErrorCode(error) === 'STEP_UP_REQUIRED' || /xac thuc lai|xác thực lại/i.test(message)) setRetry(request);
+      else toast.error(message);
+    },
   });
 
-  const remove = useMutation({
-    mutationFn: (id: string) => deletePayTag(id),
-    onSuccess: () => {
-      toast.success(t('payTags.deleted'));
-      void queryClient.invalidateQueries({ queryKey: ['pay-tags'] });
-    },
-    onError: (error, id) =>
-      runOrStepUp(error, () => setStepUp({ action: 'pay-tag:write', retry: () => remove.mutate(id) })),
+  const term = fold(query);
+  const filtered = catalog.filter((tag) => {
+    const family = tag.group && groups.includes(tag.group) ? tag.group : 'OTHER';
+    const kind = tagType(tag);
+    if ((group && group !== family) || (type && type !== kind)) return false;
+    return !term || fold([
+      tag.code, tag.name, tag.description, t(`tagBuilder.types.${kind}`), t(`payTags.group_${family}`),
+      isYearEndType(kind) ? t(`tagBuilder.hints.${kind}`) : t(`tagBuilder.anchors.${anchorType(tag)}`),
+      tag.rates?.map((item) => item.label).join(' '),
+    ].join(' ')).includes(term);
   });
-
-  const columns: Column<PayTag>[] = [
-    { key: 'name', header: t('payTags.name'), render: (row) => row.name },
-    { key: 'description', header: t('payTags.description'), render: (row) => row.description || '—' },
-    { key: 'amount', header: t('payTags.amount'), render: (row) => moneyText(row.amount) },
-    { key: 'kind', header: t('payTags.kind'), render: (row) => t(`payTags.kind_${row.kind}`) },
-    {
-      key: 'settlement',
-      header: t('payTags.settlement'),
-      render: (row) => t(`payTags.settlement_${row.settlement === 'MEAL' ? 'MEAL' : 'STANDARD'}`),
-    },
-    {
-      key: 'cadence',
-      header: t('payTags.cadence'),
-      render: (row) =>
-        row.cadence === 'INSTALLMENTS'
-          ? (row.installments ?? [])
-              .map((step) => `${step.monthsAfterAnchor}: ${moneyText(step.amount)}`)
-              .join(' · ')
-          : t(`payTags.cadence_${row.cadence}`),
-    },
-    {
-      key: 'actions',
-      header: t('common.actions'),
-      sortable: false,
-      render: (row) =>
-        canUpdate ? (
-          <div className="flex gap-2">
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={!row.enabled}
-              onClick={() => setBulkTag(row)}
-            >
-              {t('payTags.bulk.open')}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                setEditingId(row.id);
-                setForm({
-                  name: row.name,
-                  description: row.description ?? '',
-                  amount: row.cadence === 'INSTALLMENTS' ? '' : (row.amount ?? ''),
-                  kind: row.kind,
-                  cadence: row.cadence,
-                  settlement: row.settlement === 'MEAL' ? 'MEAL' : 'STANDARD',
-                  applyCutoff: row.applyCutoff ?? row.cadence !== 'INSTALLMENTS',
-                  startAfterMonths: String(row.startAfterMonths ?? 0),
-                  halfIfAfterCutoff: row.halfIfAfterCutoff === true,
-                  installments:
-                    row.cadence === 'INSTALLMENTS'
-                      ? (row.installments ?? []).map((step) => ({
-                          monthsAfterAnchor: String(step.monthsAfterAnchor),
-                          amount: step.amount,
-                        }))
-                      : RELOCATION_SPLIT,
-                });
-              }}
-            >
-              {t('common.edit')}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={remove.isPending}
-              onClick={() => remove.mutate(row.id)}
-            >
-              {t('common.delete')}
-            </Button>
-          </div>
-        ) : null,
-    },
-  ];
+  const current = Math.min(page, Math.max(1, Math.ceil(filtered.length / pageSize)));
+  const visible = filtered.slice((current - 1) * pageSize, current * pageSize);
+  const hasFilters = Boolean(query || group || type);
 
   return (
-    <PageContainer>
-      <PageHeader title={t('payTags.title')} description={t('payTags.hint')} />
-      {canUpdate ? (
-        <form
-          className={`${cardClass} mb-4 grid gap-3 p-4 sm:grid-cols-2`}
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!toPayload(form)) return;
-            save.mutate();
-          }}
-        >
-          <div className="space-y-1">
-            <Label>{t('payTags.name')}</Label>
-            <Input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
-          </div>
-          <div className="space-y-1 sm:col-span-2">
-            <Label>{t('payTags.description')}</Label>
-            <textarea
-              value={form.description}
-              maxLength={500}
-              rows={2}
-              className="flex w-full rounded-md border border-[#2a3040] bg-[#1a1e28] px-3 py-2 text-sm text-[#eef0f6] shadow-xs outline-none focus-visible:border-[#16a34a] focus-visible:ring-[3px] focus-visible:ring-[#16a34a]/50"
-              onChange={(event) => setForm({ ...form, description: event.target.value })}
-            />
-          </div>
-          {form.cadence === 'INSTALLMENTS' ? (
-            <div className="space-y-2 sm:col-span-2">
-              <Label>{t('payTags.installmentMonths')}</Label>
-              {form.installments.map((row, index) => (
-                <div key={index} className="grid gap-2 sm:grid-cols-[8rem_1fr_auto]">
-                  <Input
-                    inputMode="numeric"
-                    value={row.monthsAfterAnchor}
-                    aria-label={t('payTags.installmentMonths')}
-                    onChange={(event) => {
-                      const installments = form.installments.map((item, itemIndex) =>
-                        itemIndex === index ? { ...item, monthsAfterAnchor: event.target.value } : item,
-                      );
-                      setForm({ ...form, installments });
-                    }}
-                  />
-                  <Input
-                    inputMode="decimal"
-                    value={row.amount}
-                    aria-label={t('payTags.amount')}
-                    onChange={(event) => {
-                      const installments = form.installments.map((item, itemIndex) =>
-                        itemIndex === index ? { ...item, amount: event.target.value } : item,
-                      );
-                      setForm({ ...form, installments });
-                    }}
-                  />
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={form.installments.length === 1}
-                    onClick={() =>
-                      setForm({
-                        ...form,
-                        installments: form.installments.filter((_, itemIndex) => itemIndex !== index),
-                      })
-                    }
-                  >
-                    {t('common.delete')}
-                  </Button>
-                </div>
-              ))}
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() =>
-                  setForm({
-                    ...form,
-                    installments: [...form.installments, { monthsAfterAnchor: '', amount: '' }],
-                  })
-                }
-              >
-                {t('payTags.installmentAdd')}
-              </Button>
-              <p className={`text-xs ${textSubtle}`}>{t('payTags.installmentHint')}</p>
-            </div>
-          ) : (
-            <div className="space-y-1">
-              <Label>{t('payTags.amount')}</Label>
-              <Input
-                inputMode="decimal"
-                value={form.amount}
-                onChange={(event) => setForm({ ...form, amount: event.target.value })}
-              />
+    <PageContainer className="px-3 sm:px-6">
+      {canUpdate && editor ? (
+        <TagWizard editor={editor} catalog={catalog} catalogReady={catalogReady} saving={write.isPending} verifying={!!retry}
+          cancel={() => { setRetry(null); setEditor(null); }}
+          save={(body) => write.mutate({ action: 'save', id: editor.mode === 'edit' ? editor.tag.id : undefined, body })} />
+      ) : (
+        <>
+          <PageHeader title={t('payTags.title')} description={t('payTags.hint')}
+            actions={
+              <>
+                <Button asChild variant="outline">
+                  <Link to="/department-tags"><Building2 />{t('nav.departmentTags')}</Link>
+                </Button>
+                {canUpdate && (
+                  <CreateButton onClick={() => setEditor({ mode: 'create' })}>
+                    <Plus />{t('payTags.create')}
+                  </CreateButton>
+                )}
+              </>
+            } />
+          {canUpdate && tags.isSuccess && (
+            <div className="grid gap-3 md:grid-cols-2">
+              {yearEndTypes.map((template) => {
+                const existing = catalog.find((tag) => tagType(tag) === template);
+                return (
+                  <button key={template} type="button" disabled={!catalogReady}
+                    className={`${cardClass} flex items-center gap-3 p-4 text-left transition-colors enabled:hover:border-[#16a34a] focus-visible:outline-[#4ade80] disabled:opacity-60`}
+                    onClick={() => setEditor(existing ? { mode: 'edit', tag: existing } : { mode: 'create', template })}>
+                    <TagTypeIcon type={template} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-semibold">{t(`tagBuilder.types.${template}`)}</span>
+                      <span className={`block text-sm ${textSubtle}`}>{t(`tagBuilder.hints.${template}`)}</span>
+                    </span>
+                    <span className="flex shrink-0 items-center gap-1 text-sm font-medium text-[#4ade80]">
+                      {existing ? <Pencil className="size-4" /> : <Plus className="size-4" />}
+                      {t(existing ? 'common.edit' : 'common.create')}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           )}
-          <div className="space-y-1">
-            <Label>{t('payTags.kind')}</Label>
-            <Select
-              value={form.cadence === 'INSTALLMENTS' ? 'TEMPORARY' : form.kind}
-              disabled={form.cadence === 'INSTALLMENTS'}
-              onChange={(event) => setForm({ ...form, kind: event.target.value as PayTagKind })}
-            >
-              <option value="TEMPORARY">{t('payTags.kind_TEMPORARY')}</option>
-              <option value="PERMANENT">{t('payTags.kind_PERMANENT')}</option>
-            </Select>
-          </div>
-          <div className="space-y-1">
-            <Label>{t('payTags.cadence')}</Label>
-            <Select
-              value={form.cadence}
-              onChange={(event) => {
-                const cadence = event.target.value as PayTagCadence;
-                setForm({
-                  ...form,
-                  cadence,
-                  kind: cadence === 'INSTALLMENTS' ? 'TEMPORARY' : form.kind,
-                  settlement: cadence === 'MONTHLY' ? form.settlement : 'STANDARD',
-                  applyCutoff: cadence !== 'INSTALLMENTS',
-                  halfIfAfterCutoff: cadence === 'ONCE' ? form.halfIfAfterCutoff : false,
-                });
-              }}
-            >
-              <option value="MONTHLY">{t('payTags.cadence_MONTHLY')}</option>
-              <option value="EVERY_6_MONTHS">{t('payTags.cadence_EVERY_6_MONTHS')}</option>
-              <option value="INSTALLMENTS">{t('payTags.cadence_INSTALLMENTS')}</option>
-              <option value="ONCE">{t('payTags.cadence_ONCE')}</option>
-            </Select>
-            <p className={`text-xs ${textSubtle}`}>{t(`payTags.cadenceHint_${form.cadence}`)}</p>
-          </div>
-          <label className="flex items-center gap-2 text-sm sm:col-span-2">
-            <input
-              type="checkbox"
-              checked={form.settlement === 'MEAL' ? true : form.applyCutoff}
-              disabled={form.settlement === 'MEAL'}
-              onChange={(event) => setForm({ ...form, applyCutoff: event.target.checked })}
-            />
-            {t('payTags.applyCutoff')}
-          </label>
-          {form.cadence === 'MONTHLY' && form.settlement !== 'MEAL' ? (
-            <div className="space-y-1">
-              <Label>{t('payTags.startAfterMonths')}</Label>
-              <Input
-                inputMode="numeric"
-                value={form.startAfterMonths}
-                onChange={(event) => setForm({ ...form, startAfterMonths: event.target.value })}
-              />
-              <p className={`text-xs ${textSubtle}`}>{t('payTags.startAfterMonthsHint')}</p>
-            </div>
-          ) : null}
-          {form.cadence === 'ONCE' ? (
-            <label className="flex items-center gap-2 text-sm sm:col-span-2">
-              <input
-                type="checkbox"
-                checked={form.halfIfAfterCutoff}
-                onChange={(event) => setForm({ ...form, halfIfAfterCutoff: event.target.checked })}
-              />
-              {t('payTags.halfIfAfterCutoff')}
-            </label>
-          ) : null}
-          {form.cadence === 'MONTHLY' ? (
-            <div className="space-y-1 sm:col-span-2">
-              <Label>{t('payTags.settlement')}</Label>
-              <Select
-                value={form.settlement}
-                onChange={(event) => setForm({ ...form, settlement: event.target.value as PayTagSettlement })}
-              >
-                <option value="STANDARD">{t('payTags.settlement_STANDARD')}</option>
-                <option value="MEAL">{t('payTags.settlement_MEAL')}</option>
+          <section className={`${cardClass} overflow-hidden`}>
+            <div className="flex flex-wrap items-center gap-3 border-b border-[#2a3040] p-4 sm:px-5">
+              <h2 className="mr-auto flex items-center gap-2 font-semibold">
+                {t('payTags.manage')}
+                <span className="rounded-full bg-[#16a34a]/15 px-2 py-0.5 text-xs text-[#4ade80]">{filtered.length}</span>
+              </h2>
+              <div className="relative min-w-0 flex-[1_1_16rem] xl:max-w-sm">
+                <Search className="absolute left-3 top-2.5 size-4 text-[#9aa3b5]" aria-hidden="true" />
+                <Input type="search" className="pl-9" value={query} aria-label={t('tagBuilder.search')}
+                  placeholder={t('tagBuilder.search')} onChange={(e) => { setQuery(e.target.value); setPage(1); }} />
+              </div>
+              <Select className="min-w-0 flex-[1_1_10rem] xl:max-w-48" aria-label={t('tagBuilder.group')}
+                value={group} onChange={(e) => { setGroup(e.target.value); setPage(1); }}>
+                <option value="">{t('tagBuilder.allGroups')}</option>
+                {groups.map((id) => <option key={id} value={id}>{t(`payTags.group_${id}`)}</option>)}
               </Select>
-              <p className={`text-xs ${textSubtle}`}>{t('payTags.settlementHint')}</p>
+              <Select className="min-w-0 flex-[1_1_12rem] xl:max-w-56" aria-label={t('tagBuilder.choose')}
+                value={type} onChange={(e) => { setType(e.target.value); setPage(1); }}>
+                <option value="">{t('tagBuilder.allTypes')}</option>
+                {types.map((id) => <option key={id} value={id}>{t(`tagBuilder.types.${id}`)}</option>)}
+              </Select>
+              {hasFilters && <Button variant="ghost" size="sm" onClick={resetFilters}>{t('common.reset')}</Button>}
             </div>
-          ) : null}
-          <TagExample form={form} />
-          <div className="flex items-end gap-2 sm:col-span-2">
-            <Button type="submit" disabled={save.isPending}>
-              {editingId ? t('common.save') : t('payTags.create')}
-            </Button>
-            {editingId ? (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  setEditingId(null);
-                  setForm(EMPTY);
-                }}
-              >
-                {t('common.cancel')}
-              </Button>
-            ) : null}
-            <p className={`text-xs ${textSubtle}`}>{t('payTags.anchorHint')}</p>
-          </div>
-        </form>
-      ) : null}
-      <DataTable columns={columns} data={tags.data?.items ?? []} loading={tags.isLoading} />
-      <PayTagBulkDialog tag={bulkTag} onClose={() => setBulkTag(null)} />
-      <StepUpDialog
-        open={Boolean(stepUp)}
-        action={stepUp?.action ?? ''}
-        onClose={() => setStepUp(null)}
-        onVerified={() => {
-          const retry = stepUp?.retry;
-          setStepUp(null);
-          retry?.();
-        }}
-      />
+            {tags.isError && (
+              <div role="alert" className="flex flex-wrap items-center justify-center gap-3 p-5 text-sm text-[#f87171]">
+                {getApiErrorMessage(tags.error)}
+                <Button variant="outline" size="sm" onClick={() => void tags.refetch()}>{t('tagBuilder.retry')}</Button>
+              </div>
+            )}
+            {!visible.length && !tags.isError && (
+              <p role="status" className={`p-10 text-center text-sm ${textSubtle}`}>
+                {t(tags.isLoading ? 'common.loading' : hasFilters ? 'tagBuilder.noResults' : 'common.noData')}
+              </p>
+            )}
+            <ul className="divide-y divide-[#2a3040]">
+              {visible.map((tag) => (
+                <li key={tag.id} className="flex flex-wrap items-center gap-x-5 gap-y-3 p-4 hover:bg-[#1c2030] sm:px-5">
+                  <div className="flex min-w-0 flex-[2_1_20rem] items-start gap-3">
+                    <TagTypeIcon type={tagType(tag)} />
+                    <div className="min-w-0 space-y-1 break-words">
+                      <h3 className="text-sm font-semibold">
+                        {tag.name} {!tag.enabled && <span className="text-xs text-[#fbbf24]">{t('tagBuilder.disabled')}</span>}
+                      </h3>
+                      <p className={`text-xs ${textSubtle}`}>
+                        {tag.code && `${tag.code} · `}
+                        {t(`payTags.group_${tag.group || 'OTHER'}`, { defaultValue: tag.group || '' })}
+                        {' · '}{isYearEndType(tagType(tag)) ? t('tagRows.period', { period: '12/2026' })
+                          : t(`tagBuilder.anchors.${anchorType(tag)}`)}
+                      </p>
+                      {tag.description && <p className={`text-sm ${textBody}`}>{tag.description}</p>}
+                    </div>
+                  </div>
+                  <CatalogTerms tag={tag} />
+                  {canUpdate && (
+                    <div className="ml-auto flex items-center gap-1">
+                      <IconActionButton label={t('common.edit')} tone="primary" onClick={() => setEditor({ mode: 'edit', tag })}>
+                        <Pencil className="size-4" />
+                      </IconActionButton>
+                      {!isYearEndType(tagType(tag)) && (
+                        <IconActionButton label={t('tagBuilder.duplicate')} onClick={() => setEditor({ mode: 'duplicate', tag })}>
+                          <Copy className="size-4" />
+                        </IconActionButton>
+                      )}
+                      <IconActionButton label={t('common.delete')} tone="danger" onClick={() => setDeleting(tag)}>
+                        <Trash2 className="size-4" />
+                      </IconActionButton>
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+            {filtered.length > pageSize && (
+              <TablePagination page={current} pageSize={pageSize} total={filtered.length} onPageChange={setPage} />
+            )}
+          </section>
+        </>
+      )}
+      {canUpdate && deleting && (
+        <ConfirmDialog open destructive title={t('tagBuilder.deleteTitle')}
+          description={t('tagBuilder.deleteHint', { name: deleting.name })} confirmLabel={t('common.delete')}
+          loading={write.isPending || !!retry}
+          onClose={() => { if (!write.isPending) { setRetry(null); setDeleting(null); } }}
+          onConfirm={() => write.mutate({ action: 'delete', id: deleting.id })} />
+      )}
+      <StepUpDialog open={canUpdate && !!retry} action="pay-tag:write" onClose={() => setRetry(null)}
+        onVerified={() => { if (canUpdate && retry) write.mutate(retry); setRetry(null); }} />
     </PageContainer>
   );
 }
 
-function draftTag(form: TagForm): ScheduleTag | null {
-  const meal = form.cadence === 'MONTHLY' && form.settlement === 'MEAL';
-  const startAfterMonths = Number(form.startAfterMonths);
-  if (form.cadence === 'INSTALLMENTS') {
-    const installments = form.installments.map((row) => ({
-      monthsAfterAnchor: Number(row.monthsAfterAnchor),
-      amount: row.amount.trim(),
-    }));
-    if (
-      installments.length === 0 ||
-      installments.some(
-        (row) => !Number.isInteger(row.monthsAfterAnchor) || row.monthsAfterAnchor < 0 || !MONEY.test(row.amount),
-      )
-    ) {
-      return null;
-    }
-    const amount = installments.reduce((sum, row) => sum + Number(row.amount), 0);
-    return {
-      id: 'preview',
-      name: 'preview',
-      amount: String(amount),
-      kind: 'TEMPORARY',
-      cadence: 'INSTALLMENTS',
-      applyCutoff: form.applyCutoff,
-      enabled: true,
-      installments,
-    };
-  }
-  if (!MONEY.test(form.amount.trim())) return null;
-  if (
-    form.cadence === 'MONTHLY' &&
-    !meal &&
-    (!Number.isInteger(startAfterMonths) || startAfterMonths < 0 || startAfterMonths > 120)
-  ) {
-    return null;
-  }
-  return {
-    id: 'preview',
-    name: 'preview',
-    amount: form.amount.trim(),
-    kind: form.kind,
-    cadence: form.cadence,
-    settlement: meal ? 'MEAL' : 'STANDARD',
-    applyCutoff: meal ? true : form.applyCutoff,
-    startAfterMonths: meal ? 0 : startAfterMonths,
-    halfIfAfterCutoff: form.cadence === 'ONCE' && form.halfIfAfterCutoff,
-    enabled: true,
-  };
-}
-
-function dayLabel(iso: string): string {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
-  if (!match) return iso;
-  return `${Number(match[3])}/${Number(match[2])}/${match[1]}`;
-}
-
-function periodLabel(period: string): string {
-  const match = /^(\d{4})-(\d{2})$/.exec(period);
-  if (!match) return period;
-  return `${match[2]}/${match[1]}`;
-}
-
-function TagExample({ form }: { form: TagForm }) {
+function CatalogTerms({ tag }: { tag: PayTag }) {
   const { t } = useTranslation();
-  const tag = draftTag(form);
-  const meal = form.cadence === 'MONTHLY' && form.settlement === 'MEAL';
-
-  let rows: Array<{ when: string; pay: string }> = [];
-  if (tag && meal) {
-    rows = ['2026-12-01', '2026-12-10', '2026-12-20'].map((anchorOn) => {
-      const bits = ['2026-12', '2027-01'].map((period) => {
-        const line = computePayTagPayroll({
-          period,
-          assignments: [{ tagId: tag.id, anchorOn }],
-          tags: [tag],
-        }).allowanceLines[0];
-        return line
-          ? `${periodLabel(period)} · ${moneyText(line.amount)}${line.note ? ` · ${line.note}` : ''}`
-          : `${periodLabel(period)} · ${t('payTags.exampleNone')}`;
-      });
-      return { when: dayLabel(anchorOn), pay: bits.join('  →  ') };
-    });
-  } else if (tag) {
-    const until = periodToIndex('2028-12') ?? 0;
-    const limit = tag.cadence === 'MONTHLY' ? 1 : tag.cadence === 'EVERY_6_MONTHS' ? 2 : 6;
-    rows = ['2026-06-10', '2026-06-16'].map((anchorOn) => {
-      const events = payTagEvents(tag, anchorOn, until).slice(0, limit);
-      const parts = events.map((event) => `${periodLabel(indexToPeriod(event.index))} · ${moneyText(event.amount)}`);
-      let tail = '';
-      if (tag.cadence === 'MONTHLY') tail = ` · ${t('payTags.exampleThenMonthly')}`;
-      if (tag.cadence === 'EVERY_6_MONTHS') tail = ` · ${t('payTags.exampleThenSix')}`;
-      if (tag.kind === 'PERMANENT' && events.length > 0) tail = `${tail} · ${t('payTags.exampleStays')}`;
-      return {
-        when: dayLabel(anchorOn),
-        pay: parts.length > 0 ? `${parts.join(', ')}${tail}` : t('payTags.exampleNone'),
-      };
-    });
-  }
-
+  const type = tagType(tag);
+  const money = (value: string | null) => value == null ? '—' : `${moneyText(value)} ${tag.currency}`;
   return (
-    <div className="space-y-2 rounded-md border border-[#2a3040] p-3 sm:col-span-2">
-      <p className="text-xs font-medium text-[#eef0f6]">{t('payTags.exampleTitle')}</p>
+    <div className="min-w-0 flex-[1_1_14rem] space-y-1 break-words text-sm">
       <p className={`text-xs ${textSubtle}`}>
-        {meal ? t('payTags.exampleMealCaption') : t('payTags.exampleScheduleCaption')}
+        {t(`tagBuilder.types.${type}`)}
+        {type === 'raise' && ` · ${t(`tagBuilder.repeatOptions.${tag.cadence}`)}`}
       </p>
-      {rows.length === 0 ? (
-        <p className={`text-xs ${textSubtle}`}>
-          {t(form.cadence === 'INSTALLMENTS' ? 'payTags.exampleNeedSteps' : 'payTags.exampleNeedAmount')}
-        </p>
-      ) : (
-        <div className="grid grid-cols-[6.5rem_1fr] gap-x-3 gap-y-1 text-xs">
-          <span className="text-[#9aa3b5]">{t('payTags.exampleWhen')}</span>
-          <span className="text-[#9aa3b5]">{t('payTags.examplePay')}</span>
-          {rows.map((row) => (
-            <span key={row.when} className="contents">
-              <span className="text-[#eef0f6]">{row.when}</span>
-              <span className="text-[#eef0f6]">{row.pay}</span>
-            </span>
+      {isYearEndType(type) && <p>{t(`tagBuilder.hints.${type}`)}</p>}
+      {type === 'steps' && tag.installments?.length ? (
+        <details>
+          <summary className="cursor-pointer">{t('tagBuilder.payments', { count: tag.installments.length })}</summary>
+          {tag.installments.map((row, i) => (
+            <p key={i} className={textBody}>{t('tagBuilder.offset', { n: row.monthsAfterAnchor })} · {money(row.amount)}</p>
           ))}
-        </div>
-      )}
+        </details>
+      ) : tag.rates?.length ? (
+        <details>
+          <summary className="cursor-pointer">{t('tagBuilder.rates', { count: tag.rates.length })}</summary>
+          {tag.rates.map((row) => <p key={row.key} className={textBody}>
+            {type === 'redEnvelope' ? t('tagBuilder.yearEnd.year', { n: row.key.slice(5) }) : row.label} · {money(row.amount)}
+          </p>)}
+        </details>
+      ) : !isYearEndType(type) && <p className="font-medium tabular-nums">{money(tag.amount)}</p>}
     </div>
   );
-}
-
-function runOrStepUp(error: unknown, onStepUp: () => void) {
-  const message = getApiErrorMessage(error);
-  if (/xac thuc lai|xác thực lại/i.test(message)) {
-    onStepUp();
-    return;
-  }
-  toast.error(message);
 }

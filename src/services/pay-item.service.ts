@@ -7,6 +7,7 @@ import type {
   PayItemImportResult,
   PayItemLarkSyncRun,
   PayItemLarkSyncRunDetail,
+  LarkSyncedFormList,
   PayItemReconcile,
   PayItemIntake,
   PayItemType,
@@ -52,6 +53,10 @@ export function deletePayItemType(id: string) {
 
 export function fetchPayItems(params: Record<string, unknown>) {
   return apiGet<Paginated<PayItem>>(API_ENDPOINTS.PAY_ITEMS, params);
+}
+
+export function fetchLarkSyncedForms(params: Record<string, unknown>) {
+  return apiGet<LarkSyncedFormList>(`${API_ENDPOINTS.PAY_ITEMS}/lark-forms`, params);
 }
 
 export function createPayItem(body: {

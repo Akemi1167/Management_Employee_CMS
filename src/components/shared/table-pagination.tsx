@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { HoverTip } from '@/components/shared/icon-action';
 import { Button } from '@/components/ui/button';
 import { textSubtle } from '@/constants/theme';
 import { cn } from '@/lib/utils';
@@ -36,27 +37,33 @@ export function TablePagination({
         })}
       </span>
       <div className="flex items-center gap-1">
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-8 w-8"
-          disabled={!canPrev}
-          onClick={() => onPageChange(page - 1)}
-        >
-          <ChevronLeft className="h-4 w-4" />
-        </Button>
+        <HoverTip label={t('pagination.previous')}>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-8 w-8"
+            aria-label={t('pagination.previous')}
+            disabled={!canPrev}
+            onClick={() => onPageChange(page - 1)}
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </Button>
+        </HoverTip>
         <span className={cn('min-w-[4rem] text-center text-xs', textSubtle)}>
           {page} / {totalPages}
         </span>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-8 w-8"
-          disabled={!canNext}
-          onClick={() => onPageChange(page + 1)}
-        >
-          <ChevronRight className="h-4 w-4" />
-        </Button>
+        <HoverTip label={t('pagination.next')}>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-8 w-8"
+            aria-label={t('pagination.next')}
+            disabled={!canNext}
+            onClick={() => onPageChange(page + 1)}
+          >
+            <ChevronRight className="h-4 w-4" />
+          </Button>
+        </HoverTip>
       </div>
     </div>
   );

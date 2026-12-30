@@ -1,4 +1,5 @@
 import {
+  Building2,
   Calendar,
   CalendarCheck,
   ClipboardList,
@@ -13,9 +14,11 @@ import {
   ScrollText,
   Settings2,
   ShieldCheck,
+  Scale,
   Table2,
   Users,
   Wallet,
+  Eye,
 } from 'lucide-react';
 import { PERMISSION } from '@/constants/api-endpoints';
 
@@ -58,6 +61,12 @@ export const NAVIGATION: NavGroup[] = [
         labelKey: 'nav.payTags',
         to: '/pay-tags',
         icon: Coins,
+        permission: PERMISSION.EMPLOYEE_SALARY_READ,
+      },
+      {
+        labelKey: 'nav.departmentTags',
+        to: '/department-tags',
+        icon: Building2,
         permission: PERMISSION.EMPLOYEE_SALARY_READ,
       },
       {
@@ -127,11 +136,29 @@ export const NAVIGATION: NavGroup[] = [
         permission: PERMISSION.PAYROLL_READ,
       },
       {
+        labelKey: 'nav.portalPreview',
+        to: '/portal-preview',
+        icon: Eye,
+        permission: PERMISSION.PAYROLL_READ,
+      },
+      {
         labelKey: 'nav.payItems',
         to: '/pay-items',
         icon: Coins,
         permission: PERMISSION.PAYITEM_READ,
         end: true,
+      },
+      {
+        labelKey: 'nav.larkForms',
+        to: '/lark-forms',
+        icon: Table2,
+        permission: PERMISSION.PAYITEM_READ,
+      },
+      {
+        labelKey: 'nav.salaryMatches',
+        to: '/salary-matches',
+        icon: Scale,
+        permission: PERMISSION.EMPLOYEE_SALARY_READ,
       },
       {
         labelKey: 'nav.payItemTypes',
@@ -218,6 +245,8 @@ export const PATH_PERMISSIONS: Array<{ match: string; permission?: string; permi
   { match: '/employees/import', permission: PERMISSION.EMPLOYEE_UPDATE },
   { match: '/employees/create', permission: PERMISSION.EMPLOYEE_WRITE },
   { match: '/pay-tags', permission: PERMISSION.EMPLOYEE_SALARY_READ },
+  { match: '/department-tags', permission: PERMISSION.EMPLOYEE_SALARY_READ },
+  { match: '/payroll-policies', permission: PERMISSION.PAYITEM_READ },
   { match: '/employees', permission: PERMISSION.EMPLOYEE_READ },
   { match: '/lark-sources', permission: PERMISSION.LARK_DATASOURCE_READ },
   { match: '/imports/create', permissions: [PERMISSION.IMPORT_CREATE, PERMISSION.IMPORT_READ] },
@@ -225,8 +254,11 @@ export const PATH_PERMISSIONS: Array<{ match: string; permission?: string; permi
   { match: '/attendance', permission: PERMISSION.ATTENDANCE_READ },
   { match: '/penalties', permission: PERMISSION.PENALTY_READ },
   { match: '/payroll', permission: PERMISSION.PAYROLL_READ },
+  { match: '/portal-preview', permission: PERMISSION.PAYROLL_READ },
   { match: '/pay-items/types', permission: PERMISSION.PAYITEM_READ },
   { match: '/pay-items', permission: PERMISSION.PAYITEM_READ },
+  { match: '/lark-forms', permission: PERMISSION.PAYITEM_READ },
+  { match: '/salary-matches', permission: PERMISSION.EMPLOYEE_SALARY_READ },
   { match: '/period-overview', permission: PERMISSION.ATTENDANCE_READ },
   { match: '/approvals', permission: PERMISSION.DATA_APPROVE },
   {

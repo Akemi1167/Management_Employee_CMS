@@ -29,6 +29,7 @@ import { DataTable, type Column } from '@/components/shared/data-table';
 import { StatusBadge } from '@/components/shared/status-badge';
 import { CreateButton } from '@/components/shared/create-button';
 import { StepUpDialog } from '@/components/shared/step-up-dialog';
+import { HoverTip } from '@/components/shared/icon-action';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -77,28 +78,32 @@ function RowIcon({
 }) {
   if (to) {
     return (
-      <Button variant="ghost" size="icon" className="size-8" title={title} asChild>
-        <Link to={to} onClick={(event) => event.stopPropagation()}>
-          {children}
-        </Link>
-      </Button>
+      <HoverTip label={title}>
+        <Button variant="ghost" size="icon" className="size-8" aria-label={title} asChild>
+          <Link to={to} onClick={(event) => event.stopPropagation()}>
+            {children}
+          </Link>
+        </Button>
+      </HoverTip>
     );
   }
 
   return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon"
-      className="size-8"
-      title={title}
-      onClick={(event) => {
-        event.stopPropagation();
-        onClick?.();
-      }}
-    >
-      {children}
-    </Button>
+    <HoverTip label={title}>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        className="size-8"
+        aria-label={title}
+        onClick={(event) => {
+          event.stopPropagation();
+          onClick?.();
+        }}
+      >
+        {children}
+      </Button>
+    </HoverTip>
   );
 }
 
@@ -305,16 +310,18 @@ export function UsersListPage() {
             ) : null}
             {canDisable ? (
               isSelf ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="size-8 opacity-40"
-                  title={t('users.cannotLockSelf')}
-                  disabled
-                >
-                  <Lock className="h-4 w-4" />
-                </Button>
+                <HoverTip label={t('users.cannotLockSelf')}>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="size-8 opacity-40"
+                    aria-label={t('users.cannotLockSelf')}
+                    disabled
+                  >
+                    <Lock className="h-4 w-4" />
+                  </Button>
+                </HoverTip>
               ) : (
                 <RowIcon
                   title={row.status === 'ACTIVE' ? t('users.disable') : t('users.enable')}
@@ -330,16 +337,18 @@ export function UsersListPage() {
             ) : null}
             {canUpdate ? (
               isSelf ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="size-8 opacity-40"
-                  title={t('users.cannotResetSelf')}
-                  disabled
-                >
-                  <KeyRound className="h-4 w-4" />
-                </Button>
+                <HoverTip label={t('users.cannotResetSelf')}>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="size-8 opacity-40"
+                    aria-label={t('users.cannotResetSelf')}
+                    disabled
+                  >
+                    <KeyRound className="h-4 w-4" />
+                  </Button>
+                </HoverTip>
               ) : (
                 <RowIcon title={t('users.resetPassword')} onClick={() => openReset(row)}>
                   <KeyRound className="h-4 w-4 text-[#fbbf24]" />
@@ -493,10 +502,12 @@ export function UsersListPage() {
               <code className="min-w-0 flex-1 break-all rounded-lg border border-[#2a3040] bg-[#1a1e28] px-3 py-2 text-sm">
                 {enrollment?.secret}
               </code>
+              <HoverTip label={t('users.mfaCopy')}>
               <Button
                 type="button"
                 variant="outline"
                 size="icon"
+                aria-label={t('users.mfaCopy')}
                 onClick={() => {
                   if (!enrollment) return;
                   void navigator.clipboard.writeText(enrollment.secret).then(() => {
@@ -506,6 +517,7 @@ export function UsersListPage() {
               >
                 <Copy className="h-4 w-4" />
               </Button>
+              </HoverTip>
             </div>
           </div>
         </div>

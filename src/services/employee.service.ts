@@ -2,11 +2,14 @@ import { apiClient, apiGet, apiPatch, apiPost } from '@/lib/api-client';
 import { API_ENDPOINTS } from '@/constants/api-endpoints';
 import type {
   Employee,
+  EmployeeChangeLogItem,
   EmployeeFileImportResult,
   EmployeePortalAccount,
+  EmployeeRosterDriftReport,
   EmployeeWalletImportResult,
   Paginated,
   PayItem,
+  SalaryMatchList,
 } from '@/types/api';
 
 export const WALLET_PLATFORMS = ['BINANCE', 'OTHER'] as const;
@@ -21,8 +24,27 @@ export function fetchEmployees(params: Record<string, unknown>) {
   return apiGet<Paginated<Employee>>(API_ENDPOINTS.EMPLOYEES, params);
 }
 
+export function fetchSalaryMatches() {
+  return apiGet<SalaryMatchList>(`${API_ENDPOINTS.EMPLOYEES}/salary-matches`);
+}
+
+export async function fetchEmployeeRosterDrift(refresh = false) {
+  const { data } = await apiClient.get<EmployeeRosterDriftReport>(
+    `${API_ENDPOINTS.EMPLOYEES}/roster-drift`,
+    {
+      params: refresh ? { refresh: '1' } : undefined,
+      timeout: 180_000,
+    },
+  );
+  return data;
+}
+
 export function fetchEmployee(id: string) {
   return apiGet<Employee>(`${API_ENDPOINTS.EMPLOYEES}/${id}`);
+}
+
+export function fetchEmployeeChanges(id: string, params: { page?: number; pageSize?: number } = {}) {
+  return apiGet<Paginated<EmployeeChangeLogItem>>(`${API_ENDPOINTS.EMPLOYEES}/${id}/changes`, params);
 }
 
 export function fetchEmployeeLarkPayItems(id: string, period?: string) {

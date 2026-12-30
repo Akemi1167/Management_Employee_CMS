@@ -11,6 +11,8 @@ import { EmployeeImportPage } from '@/pages/employees/employee-import-page';
 import { EmployeeWalletImportPage } from '@/pages/employees/employee-wallet-import-page';
 import { EmployeeDetailPage } from '@/pages/employees/employee-detail-page';
 import { LarkDataSourcesPage } from '@/pages/lark/lark-data-sources-page';
+import { LarkSyncedFormsPage } from '@/pages/lark/lark-synced-forms-page';
+import { SalaryMatchesPage } from '@/pages/employees/salary-matches-page';
 import { ImportCreatePage, ImportDetailPage, ImportsListPage } from '@/pages/imports/imports-pages';
 import { AttendanceListPage, PayrollListPage, PenaltiesListPage } from '@/pages/hr/hr-records-pages';
 import { ApprovalsListPage, PublishingPage } from '@/pages/workflow/workflow-pages';
@@ -21,10 +23,13 @@ import { VaultDecryptDetailPage, VaultPage, VaultRecoveryDetailPage } from '@/pa
 import { AuditListPage } from '@/pages/audit/audit-list-page';
 import { PeriodOverviewPage } from '@/pages/reports/period-overview-page';
 import { PayItemTypesPage } from '@/pages/pay-items/pay-item-types-page';
+import { PayrollPoliciesPage } from '@/pages/payroll-policies/payroll-policies-page';
+import { DepartmentTagsPage } from '@/pages/pay-tags/department-tags-page';
 import { PayTagsPage } from '@/pages/pay-tags/pay-tags-page';
 import { HolidaysPage } from '@/pages/holidays/holidays-page';
 import { LeaveTypesPage } from '@/pages/leave-types/leave-types-page';
 import { PayItemsPage } from '@/pages/pay-items/pay-items-page';
+import { PortalPreviewPage } from '@/pages/payroll/portal-preview-page';
 
 export function AppRoutes() {
   return (
@@ -47,13 +52,18 @@ export function AppRoutes() {
               <Route path="employees/wallets/import" element={<EmployeeWalletImportPage />} />
               <Route path="employees/:id" element={<EmployeeDetailPage />} />
               <Route path="lark-sources" element={<LarkDataSourcesPage />} />
+              <Route path="lark-forms" element={<LarkSyncedFormsPage />} />
+              <Route path="salary-matches" element={<SalaryMatchesPage />} />
               <Route path="imports" element={<ImportsListPage />} />
               <Route path="imports/create" element={<ImportCreatePage />} />
               <Route path="imports/:id" element={<ImportDetailPage />} />
               <Route path="attendance" element={<AttendanceListPage />} />
               <Route path="penalties" element={<PenaltiesListPage />} />
               <Route path="payroll" element={<PayrollListPage />} />
+              <Route path="portal-preview" element={<PortalPreviewPage />} />
               <Route path="pay-tags" element={<PayTagsPage />} />
+              <Route path="department-tags" element={<DepartmentTagsPage />} />
+              <Route path="payroll-policies" element={<PayrollPoliciesPage />} />
               <Route path="holidays" element={<HolidaysPage />} />
               <Route path="leave-types" element={<LeaveTypesPage />} />
               <Route path="pay-items/types" element={<PayItemTypesPage />} />

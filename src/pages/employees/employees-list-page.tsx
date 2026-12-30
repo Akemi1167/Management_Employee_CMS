@@ -33,6 +33,8 @@ import { getApiErrorMessage } from '@/lib/api-client';
 import { formatDay } from '@/lib/period';
 import { hasAssignedWallet } from '@/lib/wallet-workflow';
 import { managersByRegion } from '@/lib/region-managers';
+import { EmployeeRosterDriftBanner } from '@/pages/employees/employee-roster-drift-banner';
+import { SalaryMatchBanner } from '@/pages/employees/salary-match-banner';
 import { fetchEmployees, WIPE_ALL_EMPLOYEES_PHRASE, wipeAllEmployees } from '@/services/employee.service';
 import { fetchUsers } from '@/services/user.service';
 import { useAuthStore } from '@/stores/auth-store';
@@ -60,6 +62,7 @@ export function EmployeesListPage() {
   const canUpdate = useAuthStore((s) => s.hasPermission(PERMISSION.EMPLOYEE_UPDATE));
   const canWallet = useAuthStore((s) => s.hasPermission(PERMISSION.WALLET_WRITE));
   const canWalletRead = useAuthStore((s) => s.hasPermission(PERMISSION.WALLET_READ));
+  const canSalary = useAuthStore((s) => s.hasPermission(PERMISSION.EMPLOYEE_SALARY_READ));
   const canContact = useAuthStore((s) => s.hasPermission(PERMISSION.EMPLOYEE_CONTACT_READ));
   const canPortal = useAuthStore((s) => s.hasPermission(PERMISSION.EMPLOYEE_WRITE));
   const canReadUsers = useAuthStore((s) => s.hasPermission(PERMISSION.USER_READ));
@@ -96,6 +99,7 @@ export function EmployeesListPage() {
         regionCode: applied.unassignedOnly ? undefined : applied.regionCode || undefined,
         unassignedRegion: applied.unassignedOnly || undefined,
         employmentStatus: applied.employmentStatus || undefined,
+        excludeTerminated: !applied.query && !applied.employmentStatus ? true : undefined,
         payrollProcess: applied.payrollProcess || undefined,
         workMode: applied.workMode || undefined,
       }),
@@ -196,6 +200,15 @@ export function EmployeesListPage() {
       render: (row) =>
         row.workMode ? <StatusBadge value={row.workMode} ns="workMode" /> : '—',
     },
+    ...(canSalary
+      ? [
+          {
+            key: 'salaryCurrency',
+            header: t('employees.salaryCurrency'),
+            render: (row: Employee) => row.salaryCurrency || '—',
+          },
+        ]
+      : []),
     {
       key: 'payrollProcess',
       header: t('employees.payrollProcess'),
@@ -307,6 +320,8 @@ export function EmployeesListPage() {
           </div>
         }
       />
+      <EmployeeRosterDriftBanner />
+      <SalaryMatchBanner />
       <div className={`${cardClass} mb-3 p-3`}>
         <div className="flex flex-wrap items-center gap-2">
           <EmployeeSuggestInput
@@ -377,6 +392,9 @@ export function EmployeesListPage() {
             </Button>
           </div>
         </div>
+        {!applied.query && !applied.employmentStatus ? (
+          <p className={`mt-2 text-xs ${textSubtle}`}>{t('employees.hideTerminatedHint')}</p>
+        ) : null}
       </div>
       <DataTable
         columns={columns}

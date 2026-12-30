@@ -264,6 +264,9 @@ export function HolidaysPage() {
           className="w-28"
         />
       </div>
+      {!isLoading && holidays.length === 0 ? (
+        <p className="mb-4 text-sm text-[#f0c36d]">{t('holidays.yearEmpty', { year: year.trim() || currentYear })}</p>
+      ) : null}
 
       <DataTable
         columns={columns}

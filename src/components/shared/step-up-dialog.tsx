@@ -49,7 +49,9 @@ export function StepUpDialog({
         setReady(true);
       })
       .catch((error: unknown) => {
-        if (!cancelled) toast.error(getApiErrorMessage(error));
+        if (cancelled) return;
+        toast.error(getApiErrorMessage(error));
+        onCloseRef.current();
       })
       .finally(() => {
         if (!cancelled) setLoading(false);

@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { cardClass, textTitle } from '@/constants/theme';
+import { HoverTip } from '@/components/shared/icon-action';
 import { Button } from '@/components/ui/button';
 import { X } from 'lucide-react';
 
@@ -35,9 +36,11 @@ export function Dialog({ open, onClose, title, children, footer, className }: Di
       >
         <div className="flex items-center justify-between border-b border-[#2a3040] px-5 py-4">
           <h2 className={cn('text-base font-semibold', textTitle)}>{title}</h2>
-          <Button variant="ghost" size="icon" type="button" onClick={onClose}>
-            <X className="h-4 w-4" />
-          </Button>
+          <HoverTip label={t('common.close')}>
+            <Button variant="ghost" size="icon" type="button" aria-label={t('common.close')} onClick={onClose}>
+              <X className="h-4 w-4" />
+            </Button>
+          </HoverTip>
         </div>
         <div className="overflow-y-auto px-5 py-4">{children}</div>
         {footer ? (

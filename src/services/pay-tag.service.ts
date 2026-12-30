@@ -1,17 +1,27 @@
 import { apiDelete, apiGet, apiPatch, apiPost } from '@/lib/api-client';
+import { DEFAULT_CUTOFF_DAY, indexToPeriod, payTagReceiptDate, periodToIndex } from '@/lib/pay-tag-schedule';
 import { API_ENDPOINTS } from '@/constants/api-endpoints';
 import type {
+  EmployeeWorkMode,
   PayTag,
+  PayTagAnchorType,
   PayTagBulkResult,
   PayTagCadence,
+  PayTagGroup,
   PayTagInstallment,
   PayTagKind,
+  PayTagPerson,
   PayTagSettlement,
+  YearEndSnapshot,
 } from '@/types/api';
 
 export interface PayTagInput {
   name: string;
   description: string;
+  anchorType?: PayTagAnchorType;
+  group?: string;
+  rates?: PayTag['rates'];
+  currency?: string;
   amount?: string;
   kind: PayTagKind;
   cadence: PayTagCadence;
@@ -22,7 +32,7 @@ export interface PayTagInput {
   installments?: PayTagInstallment[];
 }
 
-/** 0 = chính tháng neo. 1 và neo tháng 01 → ngày 15 tháng 02. Bật ngày 15 và ngày neo sau 15 thì lùi thêm một tháng. */
+/** Đợt +1 từ tháng 01 vào kỳ tháng 02, trả ngày 15/03 nếu không lùi kỳ do mốc chốt. */
 export function installmentPayDate(
   anchorOn: string,
   monthsAfterAnchor: number,
@@ -32,14 +42,35 @@ export function installmentPayDate(
   if (!match || !Number.isInteger(monthsAfterAnchor) || monthsAfterAnchor < 0) {
     return null;
   }
-  const extra = applyCutoff && Number(match[3]) > 15 ? 1 : 0;
-  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1 + monthsAfterAnchor + extra, 15));
-  const month = String(date.getUTCMonth() + 1).padStart(2, '0');
-  return `${date.getUTCFullYear()}-${month}-15`;
+  const start = periodToIndex(anchorOn.slice(0, 7));
+  if (start === null) return null;
+  const extra = applyCutoff && Number(match[3]) > DEFAULT_CUTOFF_DAY ? 1 : 0;
+  return payTagReceiptDate(indexToPeriod(start + monthsAfterAnchor + extra));
 }
 
 export function fetchPayTags() {
   return apiGet<{ items: PayTag[] }>(API_ENDPOINTS.PAY_TAGS);
+}
+
+export function fetchTagDepartments() {
+  return apiGet<{
+    items: Array<{
+      departmentCode: string;
+      byWorkMode: Record<EmployeeWorkMode, number>;
+      assignedByWorkMode?: Record<EmployeeWorkMode, number>;
+    }>;
+  }>(`${API_ENDPOINTS.PAY_TAGS}/departments`);
+}
+
+export function fetchTagRoster(group: PayTagGroup) {
+  return apiGet<{ items: PayTagPerson[] }>(`${API_ENDPOINTS.PAY_TAGS}/roster`, group);
+}
+
+export function correctEmployeePayTag(employeeId: string, tagId: string, body: YearEndSnapshot & {
+  anchorOn: string; rateKey?: string; reason: string; previousAnchorOn: string; previousRateKey?: string;
+  previousYearEndBasis?: string;
+}) {
+  return apiPatch(`${API_ENDPOINTS.EMPLOYEES}/${employeeId}/pay-tags/${tagId}/assignment`, body);
 }
 
 export function createPayTag(body: PayTagInput) {
@@ -76,10 +107,10 @@ export function endEmployeePayTag(employeeId: string, tagId: string, endedOn: st
   return apiPatch(`${API_ENDPOINTS.EMPLOYEES}/${employeeId}/pay-tags/${tagId}`, { endedOn });
 }
 
-export interface PayTagBulkBody {
+export interface PayTagBulkBody extends Partial<PayTagGroup> {
   anchorOn?: string;
   rateKey?: string;
-  rows: Array<{ employeeCode: string; anchorOn?: string }>;
+  rows: Array<YearEndSnapshot & { employeeCode: string; anchorOn?: string }>;
 }
 
 export function previewPayTagBulk(tagId: string, body: PayTagBulkBody) {

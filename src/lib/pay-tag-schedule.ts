@@ -8,13 +8,15 @@
  * - EVERY_6_MONTHS: kỳ bắt đầu + 6, +12, ... (không trả ở kỳ bắt đầu).
  * - INSTALLMENTS: tháng neo + số tháng của từng đợt. 0 là chính tháng neo. Bật ngày 15 thì lùi một tháng nếu ngày neo sau 15.
  * - ONCE: một lần ở kỳ bắt đầu. halfIfAfterCutoff thì sau ngày 15 nhận một nửa, tháng sau đủ.
- * - Thẻ có settlement MEAL: mỗi tháng theo ngày 15. Tháng lên chức lấy mức tháng chia
- *   cho số ngày lịch của tháng đó, rồi nhân số ngày từ ngày lên chức đến hết tháng.
- *   Lên chức trước ngày 15 không ứng thêm cả tháng. Xuống cấp không tự trừ.
+ * - Thẻ có settlement MEAL: tháng lên chức không trả trên thẻ; phần bù lấy trên đơn thưởng.
+ *   Từ tháng sau trả đủ mức tháng. Xuống cấp không tự trừ.
  *
  * TEMPORARY: khoản trả riêng đúng kỳ có lần nhận.
  * PERMANENT: mỗi lần nhận cộng dồn vào lương và giữ lại từ kỳ đó trở đi.
  */
+
+import type { PayTagSettlement, YearEndSnapshot } from '@/types/api';
+import { isYearEnd, YEAR_END_CUTOFF, YEAR_END_PERIOD } from './year-end-pay';
 
 export interface ScheduleTag {
   id: string;
@@ -23,8 +25,7 @@ export interface ScheduleTag {
   amount: string | null;
   kind: 'TEMPORARY' | 'PERMANENT';
   cadence: 'MONTHLY' | 'EVERY_6_MONTHS' | 'INSTALLMENTS' | 'ONCE';
-  /** MEAL = tiền cơm theo ngày. Không có thì trả đủ số trên thẻ. */
-  settlement?: 'STANDARD' | 'MEAL' | null;
+  settlement?: PayTagSettlement | null;
   /** Thiếu thì mỗi tháng và mỗi 6 tháng theo ngày 15; chia nhiều lần thì không. */
   applyCutoff?: boolean | null;
   /** Chỉ mỗi tháng: cộng thêm bấy nhiêu tháng sau mốc ngày 15 rồi mới bắt đầu. */
@@ -36,7 +37,7 @@ export interface ScheduleTag {
   rates?: Array<{ key: string; label: string; amount: string }>;
 }
 
-export interface ScheduleAssignment {
+export interface ScheduleAssignment extends YearEndSnapshot {
   tagId: string;
   anchorOn: string;
   /** Ngày xuống chức. Nghỉ việc lấy ngày sớm hơn giữa mốc này và terminatedAt. */
@@ -53,6 +54,12 @@ export interface PayTagEvent {
 
 export const DEFAULT_CUTOFF_DAY = 15;
 const MAX_EVENTS = 600;
+
+/** Kỳ lương tháng N trả ngày 15 tháng N+1. Mốc chốt chỉ quyết định kỳ, không đổi ngày trả. */
+export function payTagReceiptDate(period: string): string | null {
+  const index = periodToIndex(period);
+  return index === null ? null : `${indexToPeriod(index + 1)}-15`;
+}
 
 export function periodToIndex(period: string): number | null {
   const match = /^(\d{4})-(\d{2})$/.exec(period);
@@ -95,6 +102,8 @@ function usesCutoff(tag: ScheduleTag): boolean {
 }
 
 function cutoffShift(tag: ScheduleTag, anchorDay: number, cutoffDay: number): number {
+  if (isYearEnd(tag.settlement)) return 0;
+  if (tag.cadence === 'ONCE' && tag.halfIfAfterCutoff) return 0;
   return usesCutoff(tag) && anchorDay > cutoffDay ? 1 : 0;
 }
 
@@ -107,6 +116,8 @@ export function payTagEvents(
 ): PayTagEvent[] {
   const anchor = parseAnchor(anchorOn);
   if (!anchor) return [];
+  // Annual awards require an individual snapshot, never the catalog's reference amount.
+  if (isYearEnd(tag.settlement)) return [];
   const amount = toAmount(tag.amount);
   const shift = cutoffShift(tag, anchor.day, cutoffDay);
   const events: PayTagEvent[] = [];
@@ -183,8 +194,18 @@ export function computePayTagPayroll(input: {
   const byId = new Map(input.tags.map((tag) => [tag.id, tag]));
 
   const raiseEvents: Array<PayTagEvent & { tagId: string; name: string }> = [];
+  const yearEndPaid = new Set<string>();
   for (const assignment of input.assignments) {
     const catalogTag = byId.get(assignment.tagId);
+    if (catalogTag && isYearEnd(catalogTag.settlement)) {
+      if (!catalogTag.enabled || closed || input.period !== YEAR_END_PERIOD || yearEndPaid.has(catalogTag.settlement)) continue;
+      const amount = Number(assignment.yearEndAmount);
+      if (!Number.isSafeInteger(amount) || amount <= 0) continue;
+      yearEndPaid.add(catalogTag.settlement);
+      result.allowanceTotal += amount;
+      result.allowanceLines.push({ tagId: catalogTag.id, name: catalogTag.name, amount });
+      continue;
+    }
     const tag = catalogTag ? tagForAssignment(catalogTag, assignment) : null;
     if (!tag || !tag.enabled) continue;
     if (isMealPayTag(tag)) {
@@ -244,6 +265,23 @@ export function computePayTagPayroll(input: {
   return result;
 }
 
+/** Explain the first scheduled period using the same cutoff rules as payroll. */
+export function firstPayTagSchedule(tag: ScheduleTag, start: string, cutoffDay = DEFAULT_CUTOFF_DAY) {
+  const anchor = parseAnchor(start);
+  const period = nextPayTagPeriod(tag, start, start.slice(0, 7), cutoffDay);
+  if (!anchor || !period) return null;
+  const index = periodToIndex(period);
+  const date = payTagReceiptDate(period);
+  if (index === null || !date) return null;
+  const shift = cutoffShift(tag, anchor.day, cutoffDay);
+  return {
+    period,
+    date,
+    waitMonths: isYearEnd(tag.settlement) ? 0 : index - anchor.monthIndex - shift,
+    shiftedAfter: shift ? cutoffDay : null,
+  };
+}
+
 /** Kỳ nhận kế tiếp tính từ `fromPeriod` (gồm cả kỳ đó). null nếu đã hết lịch. */
 export function nextPayTagPeriod(
   tag: ScheduleTag,
@@ -254,6 +292,9 @@ export function nextPayTagPeriod(
   const from = periodToIndex(fromPeriod);
   const anchor = parseAnchor(anchorOn);
   if (from == null || !anchor) return null;
+  if (isYearEnd(tag.settlement)) {
+    return fromPeriod <= YEAR_END_PERIOD && anchorOn.slice(0, 10) <= YEAR_END_CUTOFF ? YEAR_END_PERIOD : null;
+  }
 
   const shift = cutoffShift(tag, anchor.day, cutoffDay);
   if (tag.cadence === 'INSTALLMENTS' || tag.cadence === 'ONCE') {
@@ -265,7 +306,7 @@ export function nextPayTagPeriod(
   }
 
   const delay = tag.cadence === 'MONTHLY' ? Math.max(0, Math.floor(tag.startAfterMonths ?? 0)) : 0;
-  const start = anchor.monthIndex + shift + delay;
+  const start = isMealPayTag(tag) ? anchor.monthIndex + 1 : anchor.monthIndex + shift + delay;
   if (tag.cadence === 'MONTHLY') return indexToPeriod(Math.max(start, from));
 
   let index = start + 6;
@@ -293,27 +334,25 @@ function mealEndOn(endedOn?: string | null, terminatedAt?: string | null): strin
 }
 
 /**
- * Số ngày được ăn: từ ngày lên chức (tính cả ngày đó) đến hết tháng, hoặc đến ngày kết thúc.
- * Tháng 31 ngày, lên ngày 20 → 12 ngày. Lên ngày 1 → cả tháng.
+ * Số ngày được ăn trên thẻ cơm. Tháng lên chức = 0 vì phần bù lấy trên đơn thưởng.
+ * Từ tháng sau trả đủ tháng, hoặc đến ngày kết thúc.
  */
 function mealEntitledDays(
   monthIndex: number,
   anchor: { monthIndex: number; day: number },
   ended: { monthIndex: number; day: number } | null,
 ): number {
-  if (anchor.monthIndex > monthIndex) return 0;
+  if (anchor.monthIndex >= monthIndex) return 0;
   if (ended && ended.monthIndex < monthIndex) return 0;
   const length = daysInMonth(monthIndex);
-  const startDay = anchor.monthIndex === monthIndex ? anchor.day : 1;
   const endDay = ended && ended.monthIndex === monthIndex ? Math.min(length, ended.day) : length;
-  if (endDay < startDay) return 0;
-  return endDay - startDay + 1;
+  if (endDay < 1) return 0;
+  return endDay;
 }
 
 /**
  * Số ngày đã ghi vào kỳ lương của chính tháng này.
- * Lên chức sau ngày 15 thì kỳ này chưa ghi, để tháng sau trả đúng số ngày còn lại.
- * Lên chức trước hoặc đúng ngày 15 thì chỉ ghi số ngày từ ngày lên, không ứng cả tháng.
+ * Tháng lên chức không ghi trên thẻ.
  * Đã kết thúc trước ngày 15 thì chỉ ghi đến ngày đó.
  * Đã chi cả tháng rồi mới nghỉ sau ngày 15: kỳ này giữ phần đã chi, kỳ sau mới thu lại nếu là nghỉ việc.
  */
@@ -323,16 +362,14 @@ function mealPaidDays(
   ended: { monthIndex: number; day: number } | null,
   cutoffDay: number,
 ): number {
-  if (anchor.monthIndex > monthIndex) return 0;
+  if (anchor.monthIndex >= monthIndex) return 0;
   if (ended && ended.monthIndex < monthIndex) return 0;
-  if (anchor.monthIndex === monthIndex && anchor.day > cutoffDay) return 0;
   if (ended && ended.monthIndex === monthIndex && ended.day < cutoffDay) {
     return mealEntitledDays(monthIndex, anchor, ended);
   }
   const length = daysInMonth(monthIndex);
-  const startDay = anchor.monthIndex === monthIndex ? anchor.day : 1;
   if (ended && ended.monthIndex === monthIndex && ended.day >= cutoffDay) {
-    return length - startDay + 1;
+    return length;
   }
   return mealEntitledDays(monthIndex, anchor, ended);
 }

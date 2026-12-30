@@ -8,6 +8,7 @@ import {
   CalendarCheck,
   ClipboardList,
   CreditCard,
+  Eye,
   FileText,
   KeyRound,
   Pencil,
@@ -41,6 +42,7 @@ import {
 import { computePayTagPayroll } from '@/lib/pay-tag-schedule';
 import { estimateProvisionalPayroll } from '@/lib/provisional-payroll';
 import { fetchHolidays } from '@/services/holiday.service';
+import { fetchPeriodPayrollFx } from '@/services/hr-records.service';
 import { fetchPayTags } from '@/services/pay-tag.service';
 import { resolvePayrollPolicy } from '@/services/payroll-policy.service';
 import { hasAssignedWallet } from '@/lib/wallet-workflow';
@@ -66,7 +68,9 @@ import {
 import { fetchAttendance, fetchPayroll, fetchPenalties } from '@/services/hr-records.service';
 import { fetchPayItemTypes } from '@/services/pay-item.service';
 import { fetchUsers } from '@/services/user.service';
+import { EmployeeChangeLogPanel } from '@/pages/employees/employee-change-log-panel';
 import { EmployeePayTags } from '@/pages/employees/employee-pay-tags';
+import { EmployeePayrollPolicyCard } from '@/pages/employees/employee-payroll-policy-card';
 import { useAuthStore } from '@/stores/auth-store';
 import type {
   AttendanceRecord,
@@ -74,15 +78,17 @@ import type {
   EmployeePortalAccount,
   Paginated,
   PayItem,
+  PayItemType,
+  PayrollComponentKind,
   PayrollRecord,
 } from '@/types/api';
 
 const PAGE_SIZE = 12;
 
-type EmployeeTab = 'overview' | 'profile' | 'records' | 'wallet' | 'portal';
+type EmployeeTab = 'overview' | 'profile' | 'records' | 'wallet' | 'portal' | 'changes';
 type RecordsSubTab = 'lark' | 'penalties' | 'attendance' | 'payroll';
 
-const EMPLOYEE_TABS: EmployeeTab[] = ['overview', 'profile', 'records', 'wallet', 'portal'];
+const EMPLOYEE_TABS: EmployeeTab[] = ['overview', 'profile', 'records', 'wallet', 'portal', 'changes'];
 
 function tabFromHash(hash: string): EmployeeTab | null {
   if (hash === '#employee-profile' || hash === '#delete-employee') return 'profile';
@@ -194,7 +200,7 @@ export function EmployeeDetailPage() {
 
   const visibleTabs = EMPLOYEE_TABS.filter((item) => {
     if (item === 'wallet') return has(PERMISSION.WALLET_READ) || has(PERMISSION.WALLET_WRITE);
-    if (item === 'portal') return has(PERMISSION.EMPLOYEE_READ);
+    if (item === 'portal' || item === 'changes') return has(PERMISSION.EMPLOYEE_READ);
     if (item === 'records') {
       return (
         has(PERMISSION.EMPLOYEE_READ) ||
@@ -275,6 +281,8 @@ export function EmployeeDetailPage() {
           ) : null}
 
           {activeTab === 'profile' ? <EmployeeProfileCard employee={data} /> : null}
+
+          {activeTab === 'changes' ? <EmployeeChangeLogPanel employeeId={id} /> : null}
 
           {activeTab === 'wallet' ? (
             <WalletAssignCard employeeId={id} employeeCode={data.employeeCode} wallet={data.wallet} />
@@ -359,6 +367,15 @@ export function EmployeeDetailPage() {
 function EmployeeHeroSummary({ employee }: { employee: Employee }) {
   const { t } = useTranslation();
   const canSalary = useAuthStore((s) => s.hasPermission(PERMISSION.EMPLOYEE_SALARY_READ));
+  const payrollPolicy = useQuery({
+    queryKey: ['payroll-policy-resolve', employee.id],
+    queryFn: () => resolvePayrollPolicy({ employeeId: employee.id }),
+    enabled: canSalary && Boolean(employee.id),
+    staleTime: 5 * 60_000,
+  });
+  const policyName = payrollPolicy.isLoading
+    ? t('common.loading')
+    : (payrollPolicy.data?.policy?.name ?? t('employees.payrollPolicyNone'));
   return (
     <div className={`${cardClass} p-4`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -380,13 +397,29 @@ function EmployeeHeroSummary({ employee }: { employee: Employee }) {
           value={employee.workMode ? t(`workMode.${employee.workMode}`) : '—'}
         />
         <Field label={t('employees.position')} value={employee.position || '—'} />
+        {canSalary ? (
+          <Field label={t('employees.payrollPolicy')} value={policyName} />
+        ) : null}
         <Field label={t('employees.hiredAt')} value={formatDay(employee.hiredAt)} />
         {canSalary ? (
           <>
-            <Field label={t('employees.baseSalary')} value={moneyText(employee.baseSalary)} />
-            <Field label={t('employees.probationSalary')} value={moneyText(employee.probationSalary)} />
-            <Field label={t('employees.confirmedSalary')} value={moneyText(employee.confirmedSalary)} />
-            <Field label={t('employees.raiseMax')} value={moneyText(employee.raiseMax)} />
+            <Field
+              label={t('employees.baseSalary')}
+              value={salaryWithCurrency(employee.baseSalary, employee.salaryCurrency)}
+            />
+            <Field label={t('employees.salaryCurrency')} value={employee.salaryCurrency || '—'} />
+            <Field
+              label={t('employees.probationSalary')}
+              value={salaryWithCurrency(employee.probationSalary, employee.salaryCurrency)}
+            />
+            <Field
+              label={t('employees.confirmedSalary')}
+              value={salaryWithCurrency(employee.confirmedSalary, employee.salaryCurrency)}
+            />
+            <Field
+              label={t('employees.raiseMax')}
+              value={salaryWithCurrency(employee.raiseMax, employee.salaryCurrency)}
+            />
           </>
         ) : null}
       </div>
@@ -419,17 +452,26 @@ function EmployeeOverviewPanel({
 }) {
   const { t } = useTranslation();
   const canSalary = useAuthStore((s) => s.hasPermission(PERMISSION.EMPLOYEE_SALARY_READ));
+  const canPayroll = useAuthStore((s) => s.hasPermission(PERMISSION.PAYROLL_READ));
   const canContact = useAuthStore((s) => s.hasPermission(PERMISSION.EMPLOYEE_CONTACT_READ));
   const walletAssigned = hasAssignedWallet(employee.wallet);
   const payItemTypes = useQuery({
     queryKey: ['pay-item-types'],
     queryFn: fetchPayItemTypes,
-    enabled: canRecords,
+    enabled: canRecords || canSalary,
   });
   const typeLabel = useMemo(() => {
     const map = new Map((payItemTypes.data?.items ?? []).map((type) => [type.code, type.label]));
     return (code: string) => map.get(code) ?? code;
   }, [payItemTypes.data?.items]);
+  const typeKindByCode = useMemo(
+    () => payItemKindMap(payItemTypes.data?.items),
+    [payItemTypes.data?.items],
+  );
+  const typeKind = useMemo(
+    () => (code: string) => resolvePayItemKind(code, typeKindByCode),
+    [typeKindByCode],
+  );
   const larkItems = useQuery({
     queryKey: ['employee-lark-pay-items', employeeId, 'all'],
     queryFn: () => fetchEmployeeLarkPayItems(employeeId),
@@ -458,6 +500,22 @@ function EmployeeOverviewPanel({
     queryFn: fetchPayTags,
     enabled: canSalary && (employee.payTagAssignments?.length ?? 0) > 0,
   });
+  const periodFx = useQuery({
+    queryKey: ['payroll-fx', estimatePeriod],
+    queryFn: () => fetchPeriodPayrollFx(estimatePeriod),
+    enabled: canSalary && canPayroll,
+  });
+  const fxRate = periodFx.data?.rate ? Number(periodFx.data.rate) : null;
+  const salaryInVnd = (amount: string | null | undefined) => {
+    if (!amount) return null;
+    const value = Number(amount);
+    if (!Number.isFinite(value)) return null;
+    const currency = (employee.salaryCurrency ?? 'VND').toUpperCase();
+    if ((currency === 'USD' || currency === 'USDT') && fxRate && fxRate > 0) {
+      return Math.round(value * fxRate);
+    }
+    return value;
+  };
   const payTagPayroll = useMemo(
     () =>
       computePayTagPayroll({
@@ -466,8 +524,8 @@ function EmployeeOverviewPanel({
         tags: payTags.data?.items ?? [],
         cutoffDay: payrollPolicy.data?.policy?.cutoffDay,
         terminatedAt: employee.terminatedAt,
-        baseSalary: employee.baseSalary ? Number(employee.baseSalary) : null,
-        raiseMax: employee.raiseMax ? Number(employee.raiseMax) : null,
+        baseSalary: salaryInVnd(employee.baseSalary),
+        raiseMax: salaryInVnd(employee.raiseMax),
       }),
     [
       estimatePeriod,
@@ -475,6 +533,8 @@ function EmployeeOverviewPanel({
       employee.terminatedAt,
       employee.baseSalary,
       employee.raiseMax,
+      employee.salaryCurrency,
+      fxRate,
       payTags.data?.items,
       payrollPolicy.data?.policy?.cutoffDay,
     ],
@@ -488,6 +548,8 @@ function EmployeeOverviewPanel({
       estimateProvisionalPayroll({
         period: estimatePeriod,
         baseSalary: employee.baseSalary,
+        salaryCurrency: employee.salaryCurrency,
+        fxRate,
         items: allLark,
         workHoursPerDay,
         standardWorkingDays,
@@ -499,6 +561,8 @@ function EmployeeOverviewPanel({
     [
       estimatePeriod,
       employee.baseSalary,
+      employee.salaryCurrency,
+      fxRate,
       allLark,
       workHoursPerDay,
       standardWorkingDays,
@@ -530,14 +594,18 @@ function EmployeeOverviewPanel({
     [larkEligible, estimatePeriod],
   );
   const larkOtherPeriodCount = larkEligible.length - larkForTotals.length;
-  const larkMoneyTotal = useMemo(
-    () =>
-      larkForTotals.reduce((sum, item) => {
-        if (isOvertimePayItemCode(item.payItemTypeCode)) return sum;
-        return sum + payItemAmountNumber(item.amount);
-      }, 0),
-    [larkForTotals],
-  );
+  const larkMoneySplit = useMemo(() => {
+    let earning = 0;
+    let deduction = 0;
+    for (const item of larkForTotals) {
+      if (isOvertimePayItemCode(item.payItemTypeCode)) continue;
+      const amount = Math.abs(payItemAmountNumber(item.amount));
+      if (amount === 0) continue;
+      if (typeKind(item.payItemTypeCode) === 'DEDUCTION') deduction += amount;
+      else earning += amount;
+    }
+    return { earning, deduction };
+  }, [larkForTotals, typeKind]);
   const larkOtHourTotal = useMemo(
     () =>
       larkForTotals.reduce((sum, item) => {
@@ -555,32 +623,19 @@ function EmployeeOverviewPanel({
       }, 0),
     [larkForTotals],
   );
-  const byType = useMemo(() => {
-    const map = new Map<string, { code: string; label: string; count: number; amount: number; hours: number }>();
-    for (const item of larkForTotals) {
-      const code = item.payItemTypeCode || '—';
-      const upper = code.toUpperCase();
-      const reason = (item.reason || '').trim();
-      // Thuong: tach chip theo loai (THÂM NIÊN / LÌ XÌ / THÁNG 13) luu trong reason.
-      const isBonus = /^(BONUS|COMMISSION)$/.test(upper);
-      const bonusLabel = isBonus && reason ? reason.split(' · ')[0]?.trim() || reason : '';
-      const key = bonusLabel ? `${code}::${bonusLabel}` : code;
-      const current = map.get(key) ?? {
-        code,
-        label: bonusLabel || code,
-        count: 0,
-        amount: 0,
-        hours: 0,
-      };
-      current.count += 1;
-      current.amount += payItemAmountNumber(item.amount);
-      current.hours += payItemAmountNumber(item.hours);
-      map.set(key, current);
-    }
-    return [...map.entries()].sort((a, b) => b[1].count - a[1].count);
-  }, [larkForTotals]);
+  const larkRows = useMemo(() => {
+    return [...larkForTotals].sort((a, b) => {
+      const kindA = typeKind(a.payItemTypeCode);
+      const kindB = typeKind(b.payItemTypeCode);
+      if (kindA !== kindB) return kindA === 'DEDUCTION' ? 1 : -1;
+      const dateCmp = String(a.occurredOn || '').localeCompare(String(b.occurredOn || ''));
+      if (dateCmp !== 0) return dateCmp;
+      return a.id.localeCompare(b.id);
+    });
+  }, [larkForTotals, typeKind]);
   return (
     <div className="space-y-4">
+      {canSalary ? <EmployeePayrollPolicyCard employeeId={employeeId} /> : null}
       {canSalary ? (
       <div className={`${cardClass} border-[#4ade80]/25 p-4`}>
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -722,13 +777,24 @@ function EmployeeOverviewPanel({
                     </p>
                   </div>
                 ) : null}
-                {larkMoneyTotal > 0 || (larkOtHourTotal === 0 && larkOtDayTotal === 0) ? (
+                {larkMoneySplit.earning > 0 ||
+                (larkMoneySplit.deduction === 0 && larkOtHourTotal === 0 && larkOtDayTotal === 0) ? (
                   <div>
                     <p className={`text-[11px] uppercase tracking-wide ${textSubtle}`}>
-                      {t('payItems.amount')}
+                      {t('employees.overviewLarkEarning')}
                     </p>
                     <p className="text-2xl font-semibold tabular-nums text-[#86efac]">
-                      {moneyText(larkMoneyTotal)}
+                      {signedPayItemMoney(larkMoneySplit.earning, 'EARNING')}
+                    </p>
+                  </div>
+                ) : null}
+                {larkMoneySplit.deduction > 0 ? (
+                  <div>
+                    <p className={`text-[11px] uppercase tracking-wide ${textSubtle}`}>
+                      {t('employees.overviewLarkDeduction')}
+                    </p>
+                    <p className="text-2xl font-semibold tabular-nums text-[#f87171]">
+                      {signedPayItemMoney(larkMoneySplit.deduction, 'DEDUCTION')}
                     </p>
                   </div>
                 ) : null}
@@ -739,42 +805,49 @@ function EmployeeOverviewPanel({
                   <p className="truncate text-sm text-[#eef0f6]">{estimatePeriod}</p>
                 </div>
               </div>
-              <div className="flex flex-wrap gap-2">
-                {byType.map(([key, stats]) => {
-                  const code = stats.code.toUpperCase();
+              <div className="space-y-2">
+                {larkRows.map((item) => {
+                  const code = (item.payItemTypeCode || '').toUpperCase();
+                  const kind = typeKind(item.payItemTypeCode);
                   const isOtDay = code === 'OVERTIME_DAY';
                   const isOtHour = code === 'OVERTIME' || code === 'OVERTIME_HOUR';
-                  const isBonus = /^(BONUS|COMMISSION)$/.test(code);
-                  const dayQty = isOtDay
-                    ? larkForTotals
-                        .filter((item) => (item.payItemTypeCode || '').toUpperCase() === 'OVERTIME_DAY')
-                        .reduce((sum, item) => sum + overtimeDayQuantity(item), 0)
-                    : 0;
+                  const amount = payItemAmountNumber(item.amount);
+                  const hours = payItemAmountNumber(item.hours);
                   const qtyLabel = isOtDay
-                    ? dayQty > 0
-                      ? t('employees.overviewLarkQtyDays', { n: formatHoursTotal(dayQty) })
+                    ? overtimeDayQuantity(item) > 0
+                      ? t('employees.overviewLarkQtyDays', {
+                          n: formatHoursTotal(overtimeDayQuantity(item)),
+                        })
                       : ''
-                    : isOtHour && stats.hours > 0
-                      ? t('employees.overviewLarkQtyHours', { n: formatHoursTotal(stats.hours) })
-                      : !isOtDay && !isOtHour && stats.amount !== 0
-                        ? moneyText(stats.amount)
+                    : isOtHour && hours > 0
+                      ? t('employees.overviewLarkQtyHours', { n: formatHoursTotal(hours) })
+                      : amount !== 0
+                        ? signedPayItemMoney(amount, kind)
                         : '';
-                  const chipTitle = isBonus && stats.label !== stats.code
-                    ? stats.label
-                    : typeLabel(stats.code);
+                  const reason = (item.reason || '').trim();
+                  const kindLabel = t(`payItemKind.${kind}`);
+                  const kindClass = kind === 'DEDUCTION' ? 'text-[#f87171]' : 'text-[#4ade80]';
                   return (
-                    <span
-                      key={key}
-                      className="rounded-md border border-[#2a3040] bg-[#12151c] px-2.5 py-1 text-xs text-[#eef0f6]"
-                      title={`${chipTitle} · ${stats.count}${qtyLabel ? ` · ${qtyLabel}` : ''}`}
+                    <div
+                      key={item.id}
+                      className="rounded-md border border-[#2a3040] bg-[#12151c] px-3 py-2 text-xs text-[#eef0f6]"
                     >
-                      <span className="font-medium text-[#4ade80]">{chipTitle}</span>
-                      <span className={textSubtle}>
-                        {' '}
-                        · {stats.count}
-                        {qtyLabel ? ` · ${qtyLabel}` : ''}
-                      </span>
-                    </span>
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <div>
+                          <span className={`font-semibold ${kindClass}`}>{kindLabel}</span>
+                          <span className="font-medium text-[#eef0f6]">
+                            {' '}
+                            · {typeLabel(item.payItemTypeCode)}
+                          </span>
+                        </div>
+                        {qtyLabel ? (
+                          <span className={`tabular-nums font-medium ${kindClass}`}>{qtyLabel}</span>
+                        ) : null}
+                      </div>
+                      <p className={`mt-1 ${reason ? 'text-[#eef0f6]' : textSubtle}`}>
+                        {reason || t('employees.overviewLarkNoReason')}
+                      </p>
+                    </div>
                   );
                 })}
               </div>
@@ -872,7 +945,18 @@ function EmployeeOverviewPanel({
               {t('nav.payItems')}
             </Link>
           ) : null}
-          {!canComplaints && !canWallet && !canPayItems ? (
+          {canSalary && canPayroll ? (
+            <Link
+              to={`/portal-preview?employeeId=${encodeURIComponent(employeeId)}${
+                period ? `&period=${encodeURIComponent(period)}` : ''
+              }`}
+              className="rounded-lg border border-[#2a3040] px-3 py-2 text-sm text-[#eef0f6] hover:bg-[#1c2030]"
+            >
+              <Eye className="mr-2 inline h-4 w-4 text-[#4ade80]" />
+              {t('portalPreview.open')}
+            </Link>
+          ) : null}
+          {!canComplaints && !canWallet && !canPayItems && !(canSalary && canPayroll) ? (
             <p className={`text-sm ${textSubtle}`}>{t('employees.quickLinksEmpty')}</p>
           ) : null}
         </div>
@@ -880,6 +964,12 @@ function EmployeeOverviewPanel({
       </div>
     </div>
   );
+}
+
+function salaryWithCurrency(amount: string | null | undefined, currency: string | null | undefined) {
+  const money = moneyText(amount);
+  if (money === '—' || !currency) return money;
+  return `${money} ${currency}`;
 }
 
 function Field({ label, value }: { label: string; value: string }) {
@@ -1021,6 +1111,7 @@ function EmployeeProfileCard({ employee }: { employee: Employee }) {
       setSalaryDecisionReason('');
       toast.success(t('employees.salarySyncDecided'));
       void queryClient.invalidateQueries({ queryKey: ['employee', employee.id] });
+      void queryClient.invalidateQueries({ queryKey: ['employee-changes', employee.id] });
     },
     onError: (error, action) =>
       runOrStepUp(error, () =>
@@ -1038,6 +1129,7 @@ function EmployeeProfileCard({ employee }: { employee: Employee }) {
       setConfirmKind(null);
       toast.success(t('employees.profileSaved'));
       void queryClient.invalidateQueries({ queryKey: ['employee', employee.id] });
+      void queryClient.invalidateQueries({ queryKey: ['employee-changes', employee.id] });
     },
     onError: (error) =>
       runOrStepUp(error, () =>
@@ -1095,7 +1187,20 @@ function EmployeeProfileCard({ employee }: { employee: Employee }) {
       {pendingSalary ? (
         <div className="mb-4 space-y-2 rounded-lg border border-[#fbbf24]/40 bg-[#fbbf24]/10 p-3">
           <p className="text-sm font-medium text-[#fbbf24]">{t('employees.salarySyncPendingTitle')}</p>
-          <p className={`text-xs ${textSubtle}`}>{t('employees.salarySyncPendingHint')}</p>
+          <p className={`text-xs ${textSubtle}`}>
+            {pendingSalary.reason === 'POSITION_ADJUST'
+              ? t('employees.salarySyncPositionHint')
+              : t('employees.salarySyncPendingHint')}
+          </p>
+          {employee.positionAdjustLock ? (
+            <p className="text-sm text-[#eef0f6]">
+              {t('salaryMatches.positionChange')}: {employee.positionAdjustLock.fromPosition || '—'} →{' '}
+              {employee.positionAdjustLock.toPosition || '—'}
+              {employee.positionAdjustLock.baseSalaryBefore || employee.positionAdjustLock.baseSalaryAfter
+                ? ` · ${moneyText(employee.positionAdjustLock.baseSalaryBefore)} → ${moneyText(employee.positionAdjustLock.baseSalaryAfter)}`
+                : ''}
+            </p>
+          ) : null}
           <div className="grid gap-2 sm:grid-cols-2">
             {(
               [
@@ -1111,6 +1216,11 @@ function EmployeeProfileCard({ employee }: { employee: Employee }) {
                   {label}: {moneyText(current)} → {moneyText(next)}
                 </p>
               ))}
+            {pendingSalary.salaryCurrency && pendingSalary.salaryCurrency !== employee.salaryCurrency ? (
+              <p className="text-sm text-[#eef0f6]">
+                {t('employees.salaryCurrency')}: {employee.salaryCurrency || '—'} → {pendingSalary.salaryCurrency}
+              </p>
+            ) : null}
           </div>
           {canUpdate ? (
             <div className="flex flex-wrap items-end gap-2">
@@ -1189,10 +1299,23 @@ function EmployeeProfileCard({ employee }: { employee: Employee }) {
           <Field label={t('employees.terminatedAt')} value={formatDay(employee.terminatedAt)} />
           {canSalary ? (
             <>
-              <Field label={t('employees.baseSalary')} value={moneyText(employee.baseSalary)} />
-              <Field label={t('employees.probationSalary')} value={moneyText(employee.probationSalary)} />
-              <Field label={t('employees.confirmedSalary')} value={moneyText(employee.confirmedSalary)} />
-              <Field label={t('employees.raiseMax')} value={moneyText(employee.raiseMax)} />
+              <Field
+                label={t('employees.baseSalary')}
+                value={salaryWithCurrency(employee.baseSalary, employee.salaryCurrency)}
+              />
+              <Field label={t('employees.salaryCurrency')} value={employee.salaryCurrency || '—'} />
+              <Field
+                label={t('employees.probationSalary')}
+                value={salaryWithCurrency(employee.probationSalary, employee.salaryCurrency)}
+              />
+              <Field
+                label={t('employees.confirmedSalary')}
+                value={salaryWithCurrency(employee.confirmedSalary, employee.salaryCurrency)}
+              />
+              <Field
+                label={t('employees.raiseMax')}
+                value={salaryWithCurrency(employee.raiseMax, employee.salaryCurrency)}
+              />
             </>
           ) : null}
         </div>
@@ -1528,6 +1651,7 @@ function WalletAssignCard({
       setSharedConfirm(null);
       toast.success(t('employees.walletAssigned'));
       void queryClient.invalidateQueries({ queryKey: ['employee', employeeId] });
+      void queryClient.invalidateQueries({ queryKey: ['employee-changes', employeeId] });
     },
     onError: (error) => {
       if (getApiErrorCode(error) === 'SHARED_WALLET_NEEDS_CONFIRM') {
@@ -1710,6 +1834,7 @@ function PortalAccountCard({
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: ['employee', employeeId] });
+    void queryClient.invalidateQueries({ queryKey: ['employee-changes', employeeId] });
   };
 
   const passwordsMatch = newPassword === confirmPassword;
@@ -1915,6 +2040,10 @@ function EmployeeLarkPayItemsPanel({
     const map = new Map((payItemTypes.data?.items ?? []).map((type) => [type.code, type.label]));
     return (code: string) => map.get(code) ?? code;
   }, [payItemTypes.data?.items]);
+  const typeKindByCode = useMemo(
+    () => payItemKindMap(payItemTypes.data?.items),
+    [payItemTypes.data?.items],
+  );
   // Luon lay tat ca ky — loc ky o client de khong bi mat don vi chon sai thang.
   const list = useQuery({
     queryKey: ['employee-lark-pay-items', employeeId, 'all'],
@@ -1938,12 +2067,45 @@ function EmployeeLarkPayItemsPanel({
       ),
     },
     {
+      key: 'kind',
+      header: t('payItems.kind'),
+      render: (row) => {
+        const kind = resolvePayItemKind(row.payItemTypeCode, typeKindByCode);
+        return (
+          <span
+            className={
+              kind === 'DEDUCTION' ? 'font-medium text-[#f87171]' : 'font-medium text-[#4ade80]'
+            }
+          >
+            {t(`payItemKind.${kind}`)}
+          </span>
+        );
+      },
+    },
+    {
       key: 'occurredOn',
       header: t('payItems.occurredOn'),
       render: (row) => formatDay(row.occurredOn),
     },
     { key: 'hours', header: t('payItems.hours'), render: (row) => row.hours || '—' },
-    { key: 'amount', header: t('payItems.amount'), render: (row) => moneyText(row.amount) },
+    {
+      key: 'amount',
+      header: t('payItems.amount'),
+      render: (row) => {
+        const kind = resolvePayItemKind(row.payItemTypeCode, typeKindByCode);
+        const amount = payItemAmountNumber(row.amount);
+        if (amount === 0 && (row.amount == null || row.amount === '')) return '—';
+        return (
+          <span
+            className={
+              kind === 'DEDUCTION' ? 'tabular-nums text-[#f87171]' : 'tabular-nums text-[#4ade80]'
+            }
+          >
+            {signedPayItemMoney(amount, kind)}
+          </span>
+        );
+      },
+    },
     {
       key: 'reason',
       header: t('employees.larkPayItems.bonusKindOrReason'),
@@ -2089,6 +2251,32 @@ type EmployeePenaltyRow = {
 
 function isLarkPenaltyPayItem(item: PayItem) {
   return /PENALTY|FINE|PHAT/i.test(item.payItemTypeCode);
+}
+
+function payItemKindMap(items: PayItemType[] | undefined) {
+  const map = new Map<string, PayrollComponentKind>();
+  for (const type of items ?? []) {
+    map.set(type.code, type.kind);
+    map.set(type.code.toUpperCase(), type.kind);
+  }
+  return map;
+}
+
+function resolvePayItemKind(
+  code: string | null | undefined,
+  kindByCode: Map<string, PayrollComponentKind>,
+): PayrollComponentKind {
+  const raw = (code || '').trim();
+  if (!raw) return 'EARNING';
+  const kind = kindByCode.get(raw) ?? kindByCode.get(raw.toUpperCase());
+  if (kind === 'EARNING' || kind === 'DEDUCTION') return kind;
+  return /PENALTY|FINE|PHAT/i.test(raw) ? 'DEDUCTION' : 'EARNING';
+}
+
+function signedPayItemMoney(amount: number, kind: PayrollComponentKind) {
+  const formatted = moneyText(Math.abs(amount));
+  if (formatted === '—') return formatted;
+  return kind === 'DEDUCTION' ? `−${formatted}` : `+${formatted}`;
 }
 
 function isOvertimePayItemCode(code: string | null | undefined) {

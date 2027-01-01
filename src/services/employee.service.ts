@@ -10,6 +10,7 @@ import type {
   Paginated,
   PayItem,
   SalaryMatchList,
+  SalaryWarningList,
 } from '@/types/api';
 
 export const WALLET_PLATFORMS = ['BINANCE', 'OTHER'] as const;
@@ -26,6 +27,10 @@ export function fetchEmployees(params: Record<string, unknown>) {
 
 export function fetchSalaryMatches() {
   return apiGet<SalaryMatchList>(`${API_ENDPOINTS.EMPLOYEES}/salary-matches`);
+}
+
+export function fetchSalaryWarnings() {
+  return apiGet<SalaryWarningList>(`${API_ENDPOINTS.EMPLOYEES}/salary-warnings`);
 }
 
 export async function fetchEmployeeRosterDrift(refresh = false) {

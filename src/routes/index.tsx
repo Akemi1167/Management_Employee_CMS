@@ -13,6 +13,7 @@ import { EmployeeDetailPage } from '@/pages/employees/employee-detail-page';
 import { LarkDataSourcesPage } from '@/pages/lark/lark-data-sources-page';
 import { LarkSyncedFormsPage } from '@/pages/lark/lark-synced-forms-page';
 import { SalaryMatchesPage } from '@/pages/employees/salary-matches-page';
+import { SalaryWarningsPage } from '@/pages/employees/salary-warnings-page';
 import { ImportCreatePage, ImportDetailPage, ImportsListPage } from '@/pages/imports/imports-pages';
 import { AttendanceListPage, PayrollListPage, PenaltiesListPage } from '@/pages/hr/hr-records-pages';
 import { ApprovalsListPage, PublishingPage } from '@/pages/workflow/workflow-pages';
@@ -54,6 +55,7 @@ export function AppRoutes() {
               <Route path="lark-sources" element={<LarkDataSourcesPage />} />
               <Route path="lark-forms" element={<LarkSyncedFormsPage />} />
               <Route path="salary-matches" element={<SalaryMatchesPage />} />
+              <Route path="salary-warnings" element={<SalaryWarningsPage />} />
               <Route path="imports" element={<ImportsListPage />} />
               <Route path="imports/create" element={<ImportCreatePage />} />
               <Route path="imports/:id" element={<ImportDetailPage />} />

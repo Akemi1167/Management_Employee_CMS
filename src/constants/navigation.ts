@@ -161,6 +161,12 @@ export const NAVIGATION: NavGroup[] = [
         permission: PERMISSION.EMPLOYEE_SALARY_READ,
       },
       {
+        labelKey: 'nav.salaryWarnings',
+        to: '/salary-warnings',
+        icon: Scale,
+        permission: PERMISSION.EMPLOYEE_SALARY_READ,
+      },
+      {
         labelKey: 'nav.payItemTypes',
         to: '/pay-items/types',
         icon: Settings2,
@@ -259,6 +265,7 @@ export const PATH_PERMISSIONS: Array<{ match: string; permission?: string; permi
   { match: '/pay-items', permission: PERMISSION.PAYITEM_READ },
   { match: '/lark-forms', permission: PERMISSION.PAYITEM_READ },
   { match: '/salary-matches', permission: PERMISSION.EMPLOYEE_SALARY_READ },
+  { match: '/salary-warnings', permission: PERMISSION.EMPLOYEE_SALARY_READ },
   { match: '/period-overview', permission: PERMISSION.ATTENDANCE_READ },
   { match: '/approvals', permission: PERMISSION.DATA_APPROVE },
   {

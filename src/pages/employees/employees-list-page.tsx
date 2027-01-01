@@ -4,6 +4,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import {
+  Download,
   Eye,
   KeyRound,
   MapPinned,
@@ -35,6 +36,8 @@ import { hasAssignedWallet } from '@/lib/wallet-workflow';
 import { managersByRegion } from '@/lib/region-managers';
 import { EmployeeRosterDriftBanner } from '@/pages/employees/employee-roster-drift-banner';
 import { SalaryMatchBanner } from '@/pages/employees/salary-match-banner';
+import { SalaryWarningBanner } from '@/pages/employees/salary-warning-banner';
+import { exportSalaryRosterXlsx } from '@/lib/salary-roster-export';
 import { fetchEmployees, WIPE_ALL_EMPLOYEES_PHRASE, wipeAllEmployees } from '@/services/employee.service';
 import { fetchUsers } from '@/services/user.service';
 import { useAuthStore } from '@/stores/auth-store';
@@ -141,6 +144,52 @@ export function EmployeesListPage() {
       workMode,
     });
   };
+
+  const exportSalary = useMutation({
+    mutationFn: () =>
+      exportSalaryRosterXlsx(
+        {
+          query: applied.query || undefined,
+          departmentCode: applied.departmentCode || undefined,
+          regionCode: applied.unassignedOnly ? undefined : applied.regionCode || undefined,
+          unassignedRegion: applied.unassignedOnly || undefined,
+          employmentStatus: applied.employmentStatus || undefined,
+          excludeTerminated: !applied.query && !applied.employmentStatus ? true : undefined,
+          payrollProcess: applied.payrollProcess || undefined,
+          workMode: applied.workMode || undefined,
+        },
+        {
+          title: t('employees.salaryExportTitle'),
+          sheetSummary: t('employees.salaryExportSummary'),
+          sheetAll: t('employees.salaryExportAll'),
+          summaryHeaders: [
+            t('employees.department'),
+            t('employees.salaryExportCount'),
+            t('employees.salaryExportHasSalary'),
+            t('employees.salaryExportMissing'),
+          ],
+          headers: [
+            t('employees.department'),
+            t('employees.code'),
+            t('employees.name'),
+            t('employees.position'),
+            t('employees.hiredAt'),
+            t('employees.baseSalary'),
+            t('employees.probationSalary'),
+            t('employees.confirmedSalary'),
+            t('employees.raiseMax'),
+            t('employees.salaryCurrency'),
+            t('common.status'),
+            t('employees.salaryExportNote'),
+          ],
+          missingSalary: t('employees.salaryExportMissing'),
+        },
+      ),
+    onSuccess: (result) => {
+      toast.success(t('employees.salaryExportDone', { count: result.totalRows }));
+    },
+    onError: (error) => toast.error(getApiErrorMessage(error)),
+  });
 
   const wipe = useMutation({
     mutationFn: () => wipeAllEmployees(wipeReason.trim()),
@@ -290,6 +339,15 @@ export function EmployeesListPage() {
         description={t('employees.description')}
         actions={
           <div className="flex flex-wrap items-center gap-0.5">
+            {canSalary ? (
+              <IconActionButton
+                label={t('employees.salaryExport')}
+                disabled={exportSalary.isPending}
+                onClick={() => exportSalary.mutate()}
+              >
+                <Download className="h-4 w-4" />
+              </IconActionButton>
+            ) : null}
             {canWallet ? (
               <IconActionLink to="/employees/wallets/import" label={t('employees.walletImportTitle')}>
                 <Wallet className="h-4 w-4" />
@@ -322,6 +380,7 @@ export function EmployeesListPage() {
       />
       <EmployeeRosterDriftBanner />
       <SalaryMatchBanner />
+      <SalaryWarningBanner />
       <div className={`${cardClass} mb-3 p-3`}>
         <div className="flex flex-wrap items-center gap-2">
           <EmployeeSuggestInput

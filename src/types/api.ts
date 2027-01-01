@@ -225,6 +225,29 @@ export interface SalaryMatchList {
   items: SalaryMatchItem[];
 }
 
+export type SalaryRangeWarningKind = 'ABOVE_RAISE_MAX' | 'BELOW_PROBATION_AND_CONFIRMED';
+
+export interface SalaryWarningItem {
+  employeeId: string;
+  employeeCode: string;
+  fullName: string;
+  departmentCode: string;
+  position: string | null;
+  salaryCurrency: string | null;
+  baseSalary: string | null;
+  probationSalary: string | null;
+  confirmedSalary: string | null;
+  raiseMax: string | null;
+  kinds: SalaryRangeWarningKind[];
+}
+
+export interface SalaryWarningList {
+  total: number;
+  aboveRaiseMax: number;
+  belowProbationAndConfirmed: number;
+  items: SalaryWarningItem[];
+}
+
 export interface Employee {
   id: string;
   employeeCode: string;

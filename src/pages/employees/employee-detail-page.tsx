@@ -368,6 +368,49 @@ export function EmployeeDetailPage() {
   );
 }
 
+function salaryNumber(value: string | null | undefined): number | null {
+  if (value == null || value === '') return null;
+  const amount = Number(value);
+  return Number.isFinite(amount) && amount > 0 ? amount : null;
+}
+
+function SalaryRangeWarning({ employee }: { employee: Employee }) {
+  const { t } = useTranslation();
+  const base = salaryNumber(employee.baseSalary);
+  const probation = salaryNumber(employee.probationSalary);
+  const confirmed = salaryNumber(employee.confirmedSalary);
+  const raiseMax = salaryNumber(employee.raiseMax);
+  const messages: string[] = [];
+  if (base != null && raiseMax != null && base > raiseMax) {
+    messages.push(
+      t('salaryWarnings.detailAbove', {
+        base: moneyText(employee.baseSalary),
+        max: moneyText(employee.raiseMax),
+      }),
+    );
+  }
+  if (base != null && probation != null && confirmed != null && base < probation && base < confirmed) {
+    messages.push(
+      t('salaryWarnings.detailBelow', {
+        base: moneyText(employee.baseSalary),
+        probation: moneyText(employee.probationSalary),
+        confirmed: moneyText(employee.confirmedSalary),
+      }),
+    );
+  }
+  if (messages.length === 0) return null;
+  return (
+    <div
+      role="status"
+      className="mt-3 rounded-xl border border-[#f87171]/40 bg-[#f87171]/10 px-4 py-3 text-sm text-[#fecaca]"
+    >
+      {messages.map((message) => (
+        <p key={message}>{message}</p>
+      ))}
+    </div>
+  );
+}
+
 function EmployeeHeroSummary({ employee }: { employee: Employee }) {
   const { t } = useTranslation();
   const canSalary = useAuthStore((s) => s.hasPermission(PERMISSION.EMPLOYEE_SALARY_READ));
@@ -427,6 +470,7 @@ function EmployeeHeroSummary({ employee }: { employee: Employee }) {
           </>
         ) : null}
       </div>
+      {canSalary ? <SalaryRangeWarning employee={employee} /> : null}
     </div>
   );
 }
@@ -1343,6 +1387,7 @@ function EmployeeProfileCard({ employee }: { employee: Employee }) {
           ) : null}
         </div>
       ) : null}
+      {canSalary ? <SalaryRangeWarning employee={employee} /> : null}
       {canUpdate ? (
         <div className="space-y-3">
           <p className={`text-xs ${textSubtle}`}>{t('employees.profileHint')}</p>

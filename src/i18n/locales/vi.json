@@ -112,6 +112,7 @@
     "payItems": "Khoản tăng ca/phạt",
     "larkForms": "Đơn đồng bộ Lark",
     "salaryMatches": "Khớp lương chuyển chức",
+    "salaryWarnings": "Cảnh báo lương cơ bản",
     "payItemTypes": "Cấu hình loại khoản",
     "payrollPolicies": "Chính sách lương",
     "leaveTypes": "Loại nghỉ phép"
@@ -498,6 +499,15 @@
     "raiseMax": "Tăng max thì dừng",
     "salaryCurrency": "Tiền tệ",
     "salaryHint": "Đồng bộ từ đơn lương cơ bản Lark, hoặc sửa tay tại đây.",
+    "salaryExport": "Xuất lương cơ bản hiện tại",
+    "salaryExportTitle": "Lương cơ bản hiện tại",
+    "salaryExportSummary": "Theo bộ phận",
+    "salaryExportAll": "Tất cả",
+    "salaryExportCount": "Số nhân viên",
+    "salaryExportHasSalary": "Đã có lương",
+    "salaryExportMissing": "Thiếu lương",
+    "salaryExportNote": "Ghi chú",
+    "salaryExportDone": "Đã xuất {{count}} nhân viên để bộ phận đối chiếu",
     "wallet": "Mã ví (che)",
     "walletColumn": "Ví (che) / ảnh",
     "workEmail": "Email",
@@ -912,7 +922,7 @@
     "positionMapTitle": "Đơn điều chỉnh chức vụ",
     "positionMapHint": "Chỉ áp dụng đơn đã duyệt. CMS cập nhật chức vụ mới, cộng hoặc trừ lương theo số tiền trên đơn, và giữ chức vụ đó nếu danh sách nhân viên Lark chưa kịp đổi.",
     "employeeMapTitle": "Map cột danh sách nhân viên",
-    "employeeMapHint": "Với danh sách đang làm, cột trạng thái dùng để nhận biết đã nghỉ (nghỉ việc / 离职 / terminated…). Với danh sách nghỉ, mọi dòng đều được coi là đã nghỉ. Bật tùy chọn bên dưới để CMS tự cập nhật hồ sơ đã có.",
+    "employeeMapHint": "Với danh sách đang làm, cột trạng thái dùng để nhận biết đã nghỉ (nghỉ việc / 离职 / terminated…). Với danh sách nghỉ, mọi dòng đều được coi là đã nghỉ. Bật tùy chọn bên dưới để CMS tự cập nhật hồ sơ đã có. Nếu nhân viên mới chưa có trên file lương cơ bản, CMS lấy lương thử việc và lương chuyển chính từ file thông tin.",
     "syncApplyTerminated": "Tự cập nhật trạng thái đã nghỉ",
     "syncApplyTerminatedHint": "Mọi dòng trên danh sách nghỉ đều được coi là đã nghỉ. Nếu CMS đã có hồ sơ trùng mã, tên và bộ phận, đồng bộ sẽ đặt TERMINATED và khóa portal — không tạo hồ sơ mới cho người đã nghỉ.",
     "terminatedAtMapHint": "Map cột «THỜI GIAN NGHỈ VIỆC» để ghi đúng ngày nghỉ vào hồ sơ (không dùng ngày đồng bộ).",
@@ -1569,6 +1579,22 @@
     "applyHint": "{{name}}: ghi đè lương hồ sơ {{current}} bằng số trên đơn {{form}}.",
     "dismissHint": "{{name}}: giữ lương hồ sơ {{current}}, bỏ số {{form}} trên đơn lương.",
     "reasonHint": "Lý do tối thiểu 10 ký tự."
+  },
+  "salaryWarnings": {
+    "title": "Cảnh báo lương cơ bản",
+    "description": "Lương cơ bản hiện tại cao hơn tăng max, hoặc thấp hơn cả lương thử việc và lương chuyển chính.",
+    "searchPlaceholder": "Tìm mã NV, tên, phòng ban, chức vụ",
+    "empty": "Không có hồ sơ lương lệch khoảng.",
+    "banner": "Có {{count}} hồ sơ lương bất thường: {{above}} cao hơn tăng max, {{below}} thấp hơn cả thử việc và chuyển chính.",
+    "openList": "Xem danh sách cảnh báo",
+    "kind": "Loại cảnh báo",
+    "export": "Xuất Excel",
+    "kinds": {
+      "ABOVE_RAISE_MAX": "Lương cơ bản cao hơn tăng max",
+      "BELOW_PROBATION_AND_CONFIRMED": "Lương cơ bản thấp hơn cả thử việc và chuyển chính"
+    },
+    "detailAbove": "Lương cơ bản hiện tại {{base}} đang cao hơn tăng max {{max}}.",
+    "detailBelow": "Lương cơ bản hiện tại {{base}} đang thấp hơn cả lương thử việc {{probation}} và lương chuyển chính {{confirmed}}."
   },
   "payItems": {
     "title": "Khoản tăng ca / phạt",

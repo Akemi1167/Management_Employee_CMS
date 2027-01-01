@@ -1562,6 +1562,9 @@ export function LarkDataSourcesPage() {
                       ['terminatedAtField', 'terminatedAt'],
                       ['employmentStatusField', 'employmentStatus'],
                       ['positionField', 'position'],
+                      ['probationSalaryField', 'probationSalary'],
+                      ['confirmedSalaryField', 'confirmedSalary'],
+                      ['currencyField', 'currency'],
                     ] as const
                   ).map(([formKey, labelKey]) => (
                     <Field key={formKey} label={t(`larkSources.fieldMap.${labelKey}`)}>

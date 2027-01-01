@@ -17,6 +17,7 @@ import { moneyText } from '@/lib/api-client';
 import { currentPeriod, formatDay } from '@/lib/period';
 import { fetchLarkSyncedForms, fetchPayItemTypes } from '@/services/pay-item.service';
 import { SalaryMatchBanner } from '@/pages/employees/salary-match-banner';
+import { SalaryWarningBanner } from '@/pages/employees/salary-warning-banner';
 import type { LarkSyncedForm, PayItemStatus } from '@/types/api';
 
 const PAGE_SIZE = 20;
@@ -135,6 +136,7 @@ export function LarkSyncedFormsPage() {
     <PageContainer>
       <PageHeader title={t('larkForms.title')} description={t('larkForms.description')} />
       <SalaryMatchBanner />
+      <SalaryWarningBanner />
       <div className={`${cardClass} mb-4 flex flex-wrap gap-2 p-4`}>
         <Input
           className="max-w-xs"

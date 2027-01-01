@@ -112,6 +112,7 @@
     "payItems": "Overtime / penalties",
     "larkForms": "Synced LARK forms",
     "salaryMatches": "Position salary match",
+    "salaryWarnings": "Base salary warnings",
     "payItemTypes": "Pay item types",
     "payrollPolicies": "Payroll policies",
     "leaveTypes": "Leave types"
@@ -498,6 +499,15 @@
     "raiseMax": "Max raise / stop",
     "salaryCurrency": "Currency",
     "salaryHint": "Synced from the Lark base-salary form, or edit here.",
+    "salaryExport": "Export current base salary",
+    "salaryExportTitle": "Current base salary",
+    "salaryExportSummary": "By department",
+    "salaryExportAll": "All",
+    "salaryExportCount": "Employees",
+    "salaryExportHasSalary": "Has salary",
+    "salaryExportMissing": "Missing salary",
+    "salaryExportNote": "Note",
+    "salaryExportDone": "Exported {{count}} employees for department review",
     "wallet": "Wallet (masked)",
     "walletColumn": "Wallet (masked) / image",
     "workEmail": "Email",
@@ -912,7 +922,7 @@
     "positionMapTitle": "Position adjustment form",
     "positionMapHint": "Only approved forms are applied. CMS updates the new title, adds or subtracts the form amount from base salary, and keeps that title if the Lark employee roster is still stale.",
     "employeeMapTitle": "Employee roster column map",
-    "employeeMapHint": "On the active list, the status column detects resigned staff (nghỉ việc / 离职 / terminated…). On the resignation list, every row is treated as resigned. Enable the option below to update existing CMS profiles automatically.",
+    "employeeMapHint": "On the active list, the status column detects resigned staff (nghỉ việc / 离职 / terminated…). On the resignation list, every row is treated as resigned. Enable the option below to update existing CMS profiles automatically. If a new hire is not yet on the base-salary file, CMS takes probation and confirmed salary from the employee info file.",
     "syncApplyTerminated": "Auto-update terminated status",
     "syncApplyTerminatedHint": "Every row on the resignation list is treated as resigned. When CMS already has a matching code, name, and department, sync sets TERMINATED and locks the portal — it does not create new profiles for leavers.",
     "terminatedAtMapHint": "Map the resignation-date column so CMS stores the real leave date (not the sync day).",
@@ -1569,6 +1579,22 @@
     "applyHint": "{{name}}: overwrite profile salary {{current}} with form amount {{form}}.",
     "dismissHint": "{{name}}: keep profile salary {{current}} and dismiss form amount {{form}}.",
     "reasonHint": "Reason must be at least 10 characters."
+  },
+  "salaryWarnings": {
+    "title": "Base salary warnings",
+    "description": "Current base salary is above the raise cap, or below both probation and confirmation salary.",
+    "searchPlaceholder": "Search employee, name, department, position",
+    "empty": "No salary range warnings.",
+    "banner": "{{count}} profile(s) have unusual salary: {{above}} above the raise cap, {{below}} below both probation and confirmation salary.",
+    "openList": "Open warning list",
+    "kind": "Warning",
+    "export": "Export Excel",
+    "kinds": {
+      "ABOVE_RAISE_MAX": "Base salary is above the raise cap",
+      "BELOW_PROBATION_AND_CONFIRMED": "Base salary is below both probation and confirmation salary"
+    },
+    "detailAbove": "Current base salary {{base}} is above the raise cap {{max}}.",
+    "detailBelow": "Current base salary {{base}} is below both probation salary {{probation}} and confirmation salary {{confirmed}}."
   },
   "payItems": {
     "title": "Overtime / penalty items",

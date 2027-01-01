@@ -110,6 +110,7 @@
     "payItems": "加班/罚款明细",
     "larkForms": "飞书同步单据",
     "salaryMatches": "调职薪资核对",
+    "salaryWarnings": "基本工资预警",
     "larkSources": "LARK Base/表格来源",
     "payItemTypes": "明细类型配置",
     "payrollPolicies": "工资政策",
@@ -498,6 +499,15 @@
     "raiseMax": "加薪上限",
     "salaryCurrency": "币种",
     "salaryHint": "从飞书基本工资单同步，也可在此手工修改。",
+    "salaryExport": "导出当前基本工资",
+    "salaryExportTitle": "当前基本工资",
+    "salaryExportSummary": "按部门",
+    "salaryExportAll": "全部",
+    "salaryExportCount": "人数",
+    "salaryExportHasSalary": "已有工资",
+    "salaryExportMissing": "缺少工资",
+    "salaryExportNote": "备注",
+    "salaryExportDone": "已导出 {{count}} 名员工供各部门核对",
     "wallet": "钱包（脱敏）",
     "walletColumn": "钱包（脱敏）/ 图片",
     "workEmail": "邮箱",
@@ -1363,6 +1373,22 @@
     "dismissHint": "{{name}}：保留档案工资 {{current}}，忽略单据金额 {{form}}。",
     "reasonHint": "原因至少 10 个字符。"
   },
+  "salaryWarnings": {
+    "title": "基本工资预警",
+    "description": "当前基本工资高于加薪上限，或同时低于试用期工资和转正工资。",
+    "searchPlaceholder": "搜索工号、姓名、部门、职位",
+    "empty": "没有工资区间预警。",
+    "banner": "有 {{count}} 份档案工资异常：{{above}} 高于加薪上限，{{below}} 同时低于试用期和转正工资。",
+    "openList": "查看预警列表",
+    "kind": "预警类型",
+    "export": "导出 Excel",
+    "kinds": {
+      "ABOVE_RAISE_MAX": "基本工资高于加薪上限",
+      "BELOW_PROBATION_AND_CONFIRMED": "基本工资同时低于试用期和转正工资"
+    },
+    "detailAbove": "当前基本工资 {{base}} 高于加薪上限 {{max}}。",
+    "detailBelow": "当前基本工资 {{base}} 同时低于试用期工资 {{probation}} 和转正工资 {{confirmed}}。"
+  },
   "payItems": {
     "title": "加班/罚款明细",
     "description": "两个采集渠道、同一工资期。CMS 明细由录入人创建、另一人审批。LARK 按计划后台同步；「同步全部」拉取所有已启用数据源（不拉员工名册）。双源重复只告警、不重复加总。",
@@ -1521,7 +1547,7 @@
       "none": "未配置"
     },
     "employeeMapTitle": "员工名册列映射",
-    "employeeMapHint": "在职名单用状态列识别已离职（nghỉ việc / 离职 / terminated…）。离职名单中的每一行都视为已离职。开启下方选项后，同步会自动更新 CMS 已有档案。",
+    "employeeMapHint": "在职名单用状态列识别已离职（nghỉ việc / 离职 / terminated…）。离职名单中的每一行都视为已离职。开启下方选项后，同步会自动更新 CMS 已有档案。若新员工尚未出现在基本工资表，CMS 会从员工信息表读取试用期工资和转正工资。",
     "syncApplyTerminated": "自动更新离职状态",
     "syncApplyTerminatedHint": "离职名单中的每一行都视为已离职。若 CMS 已有工号、姓名和部门都匹配的档案，同步会设为 TERMINATED 并锁定门户账号 — 不会为离职人员新建档案。",
     "terminatedAtMapHint": "映射「离职时间」列，以便把真实离职日写入档案（不用同步当天）。",
